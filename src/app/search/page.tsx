@@ -1336,7 +1336,7 @@ function SearchPageClient() {
   };
 
   return (
-    <PageLayout activePath='/search'>
+    <PageLayout>
       <div className='overflow-visible mb-10 pb-40 md:pb-safe-bottom'>
         {/* 搜索框区域 */}
         <div className='mb-8'>

@@ -27,7 +27,7 @@ const LoadingScreen = memo(function LoadingScreen({
   speedTestProgress,
 }: LoadingScreenProps) {
   return (
-    <PageLayout activePath='/play'>
+    <PageLayout>
       <div className='flex items-center justify-center min-h-screen bg-transparent'>
         <div className='text-center max-w-md mx-auto px-6'>
           {/* 动画影院图标 */}

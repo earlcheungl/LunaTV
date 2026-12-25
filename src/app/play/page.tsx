@@ -5854,7 +5854,7 @@ function PlayPageClient() {
 
   if (error) {
     return (
-      <PageLayout activePath='/play'>
+      <PageLayout>
         <PlayErrorDisplay error={error} videoTitle={videoTitle} />
       </PageLayout>
     );
@@ -5862,7 +5862,7 @@ function PlayPageClient() {
 
   return (
     <>
-      <PageLayout activePath='/play'>
+      <PageLayout>
       <div className='flex flex-col gap-3 py-4 px-5 lg:px-[3rem] 2xl:px-20 pb-40 md:pb-safe-bottom'>
         {/* 第一行：影片标题（小屏幕用，大屏幕在 PlayInfoPanel 里） */}
         <div className='py-1 lg:hidden'>
