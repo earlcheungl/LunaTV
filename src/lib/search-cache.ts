@@ -1,7 +1,7 @@
 import { SearchResult } from '@/lib/types';
 
 // 缓存状态类型
-export type CachedPageStatus = 'ok' | 'timeout' | 'forbidden';
+export type CachedPageStatus = 'ok' | 'timeout' | 'forbidden' | 'error';
 
 // 缓存条目接口
 export interface CachedPageEntry {
@@ -13,6 +13,7 @@ export interface CachedPageEntry {
 
 // 缓存配置
 const SEARCH_CACHE_TTL_MS = 30 * 60 * 1000; // 30分钟
+export const SEARCH_CACHE_NEGATIVE_TTL_MS = 10 * 60 * 1000; // 空结果/失败结果缓存10分钟
 const CACHE_CLEANUP_INTERVAL_MS = 10 * 60 * 1000; // 10分钟清理一次
 const MAX_CACHE_SIZE = 1000; // 最大缓存条目数量
 const SEARCH_CACHE: Map<string, CachedPageEntry> = new Map();
@@ -56,7 +57,8 @@ export function setCachedSearchPage(
   page: number,
   status: CachedPageStatus,
   data: SearchResult[],
-  pageCount?: number
+  pageCount?: number,
+  ttlMs: number = SEARCH_CACHE_TTL_MS
 ): void {
   ensureAutoCleanupStarted();
 
@@ -68,7 +70,7 @@ export function setCachedSearchPage(
   const key = makeSearchCacheKey(sourceKey, query, page);
   SEARCH_CACHE.delete(key);
   SEARCH_CACHE.set(key, {
-    expiresAt: now + SEARCH_CACHE_TTL_MS,
+    expiresAt: now + ttlMs,
     status,
     data,
     pageCount,

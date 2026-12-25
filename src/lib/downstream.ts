@@ -1,7 +1,11 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
 import { API_CONFIG, ApiSite, getConfig } from '@/lib/config';
-import { getCachedSearchPage, setCachedSearchPage } from '@/lib/search-cache';
+import {
+  getCachedSearchPage,
+  SEARCH_CACHE_NEGATIVE_TTL_MS,
+  setCachedSearchPage,
+} from '@/lib/search-cache';
 import { SearchResult } from '@/lib/types';
 import { cleanHtmlTags } from '@/lib/utils';
 import { decorateSearchResultQuality } from '@/lib/video-quality';
@@ -80,7 +84,9 @@ async function searchWithCache(
 
     if (!response.ok) {
       if (response.status === 403) {
-        setCachedSearchPage(apiSite.key, query, page, 'forbidden', []);
+        setCachedSearchPage(apiSite.key, query, page, 'forbidden', [], undefined, SEARCH_CACHE_NEGATIVE_TTL_MS);
+      } else {
+        setCachedSearchPage(apiSite.key, query, page, 'error', [], undefined, SEARCH_CACHE_NEGATIVE_TTL_MS);
       }
       return { results: [] };
     }
@@ -94,7 +100,7 @@ async function searchWithCache(
     ) {
       // 空结果也做负缓存，避免无结果或已失效的源每次搜索都被重新请求
       const pageCount = data?.pagecount || 1;
-      setCachedSearchPage(apiSite.key, query, page, 'ok', [], pageCount);
+      setCachedSearchPage(apiSite.key, query, page, 'ok', [], pageCount, SEARCH_CACHE_NEGATIVE_TTL_MS);
       return { results: [], pageCount };
     }
 
@@ -169,9 +175,15 @@ async function searchWithCache(
     clearTimeout(timeoutId);
     // 识别被 AbortController 中止（超时）
     const aborted = error?.name === 'AbortError' || error?.code === 20 || error?.message?.includes('aborted');
-    if (aborted) {
-      setCachedSearchPage(apiSite.key, query, page, 'timeout', []);
-    }
+    setCachedSearchPage(
+      apiSite.key,
+      query,
+      page,
+      aborted ? 'timeout' : 'error',
+      [],
+      undefined,
+      SEARCH_CACHE_NEGATIVE_TTL_MS
+    );
     return { results: [] };
   }
 }
