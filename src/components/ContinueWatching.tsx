@@ -81,19 +81,50 @@ function ContinueWatching({ className }: ContinueWatchingProps) {
       </div>
 
       <ScrollableRow>
-        {playRecords.map((record: PlayRecord & { key: string }) => (
-          <div key={record.key} className='w-[140px] sm:w-[160px] md:w-[180px] flex-shrink-0'>
-            <VideoCard
-              title={record.title}
-              poster={record.cover}
-              year={record.year}
-              source={record.source_name}
-              episodes={record.total_episodes || 1}
-              from='playrecord'
-              progress={record.total_time > 0 ? Math.round((record.play_time / record.total_time) * 100) : 0}
-            />
-          </div>
-        ))}
+        {playRecords.map(
+          (record: PlayRecord & { key: string }, index: number) => {
+            // 播放记录 key 的格式为 `${source}+${id}`，必须拆分出真实源标识和视频 id，
+            // 否则 VideoCard 无法拼出 /play 跳转地址（点击无反应）
+            const separatorIndex = record.key.indexOf('+');
+            const source =
+              separatorIndex >= 0
+                ? record.key.slice(0, separatorIndex)
+                : record.key;
+            const id =
+              separatorIndex >= 0 ? record.key.slice(separatorIndex + 1) : '';
+
+            return (
+              <div
+                key={record.key}
+                className='w-[140px] sm:w-[160px] md:w-[180px] flex-shrink-0'
+              >
+                <VideoCard
+                  id={id}
+                  title={record.title}
+                  poster={record.cover}
+                  year={record.year}
+                  source={source}
+                  source_name={record.source_name}
+                  query={record.search_title}
+                  episodes={record.total_episodes || 1}
+                  currentEpisode={record.index}
+                  douban_id={record.douban_id}
+                  type={record.type || (record.total_episodes > 1 ? 'tv' : '')}
+                  remarks={record.remarks}
+                  priority={index < 4}
+                  from='playrecord'
+                  progress={
+                    record.total_time > 0
+                      ? Math.round(
+                          (record.play_time / record.total_time) * 100
+                        )
+                      : 0
+                  }
+                />
+              </div>
+            );
+          }
+        )}
       </ScrollableRow>
 
       {showConfirmDialog && (

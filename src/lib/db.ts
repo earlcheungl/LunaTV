@@ -29,6 +29,15 @@ const STORAGE_TYPE =
 
 // 创建存储实例
 function createStorage(): IStorage {
+  // 构建阶段（next build 收集页面数据时）不初始化真实存储：
+  // 避免 KVROCKS_URL/REDIS_URL 未设置导致构建失败，也避免构建时发起无意义的连接重试。
+  if (
+    process.env.IS_BUILD_PHASE === 'true' ||
+    process.env.NEXT_PHASE === 'phase-production-build'
+  ) {
+    return null as unknown as IStorage;
+  }
+
   switch (STORAGE_TYPE) {
     case 'redis':
       return new RedisStorage();
@@ -487,7 +496,7 @@ export class DbManager {
   // ---------- 通用缓存方法 ----------
   async getCache(key: string): Promise<any | null> {
     incrementDbQuery();
-    if (typeof this.storage.getCache === 'function') {
+    if (this.storage && typeof this.storage.getCache === 'function') {
       return await this.storage.getCache(key);
     }
     return null;
@@ -495,21 +504,21 @@ export class DbManager {
 
   async setCache(key: string, data: any, expireSeconds?: number): Promise<void> {
     incrementDbQuery();
-    if (typeof this.storage.setCache === 'function') {
+    if (this.storage && typeof this.storage.setCache === 'function') {
       await this.storage.setCache(key, data, expireSeconds);
     }
   }
 
   async deleteCache(key: string): Promise<void> {
     incrementDbQuery();
-    if (typeof this.storage.deleteCache === 'function') {
+    if (this.storage && typeof this.storage.deleteCache === 'function') {
       await this.storage.deleteCache(key);
     }
   }
 
   async clearExpiredCache(prefix?: string): Promise<void> {
     incrementDbQuery();
-    if (typeof this.storage.clearExpiredCache === 'function') {
+    if (this.storage && typeof this.storage.clearExpiredCache === 'function') {
       await this.storage.clearExpiredCache(prefix);
     }
   }

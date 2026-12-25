@@ -141,13 +141,16 @@ export default function ModernNav() {
       </nav>
 
       {/* Mobile Navigation - Bottom (可滑动) */}
-      <nav className='md:hidden fixed bottom-0 left-0 right-0 z-50 bg-white/90 dark:bg-gray-900/90 backdrop-blur-md shadow-sm border-t border-gray-200 dark:border-gray-700'>
-        <div className='flex items-center overflow-x-auto scrollbar-hide h-14 px-1 gap-1'>
+      <nav
+        className='md:hidden fixed bottom-0 left-0 right-0 z-[60] bg-white/90 dark:bg-gray-900/90 backdrop-blur-md shadow-sm border-t border-gray-200 dark:border-gray-700'
+        style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
+      >
+        <div className='flex items-center justify-around overflow-x-auto scrollbar-hide h-14 w-full px-1 gap-1'>
           {mobileItems.map((item) => (
             <button
               key={item.href}
               onClick={() => handleNavClick(item.href)}
-              className={`flex flex-col items-center gap-1 px-3 py-2 rounded-lg transition-all duration-200 ${
+              className={`flex flex-1 min-w-[48px] flex-col items-center justify-center gap-1 px-2 py-2 rounded-lg transition-all duration-200 ${
                 active === item.href
                   ? `bg-gradient-to-r ${item.gradient} text-white shadow-lg`
                   : 'hover:bg-gray-100 dark:hover:bg-gray-800'

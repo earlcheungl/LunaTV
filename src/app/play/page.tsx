@@ -247,9 +247,6 @@ function PlayPageClient() {
   // 返回顶部按钮显示状态
   const [showBackToTop, setShowBackToTop] = useState(false);
 
-  // bangumi详情状态
-  const [bangumiDetails, setBangumiDetails] = useState<any>(null);
-  const [loadingBangumiDetails, setLoadingBangumiDetails] = useState(false);
 
   // 短剧详情状态（用于显示简介等信息）
   const [shortdramaDetails, setShortdramaDetails] = useState<any>(null);
@@ -453,34 +450,6 @@ function PlayPageClient() {
   // 兼容旧代码的 loading 状态
   const loadingMovieDetails = movieDetailsStatus === 'pending';
   const loadingComments = commentsStatus === 'pending';
-
-  // TMDB 数据（backdrop + poster + logo + title + overview + rating）
-  const [tmdbData, setTmdbData] = useState<{
-    backdrop: string | null;
-    poster: string | null;
-    logo: string | null;
-    title: string | null;
-    overview: string | null;
-    rating: number | null;
-    year: string | null;
-    numberOfSeasons: number | null;
-  } | null>(null);
-  const tmdbFetchedRef = useRef(false);
-  useEffect(() => {
-    if (!videoTitle) return;
-    if (tmdbFetchedRef.current) return;
-    tmdbFetchedRef.current = true;
-    let cancelled = false;
-    const params = new URLSearchParams({ title: videoTitle });
-    if (videoYear) params.set('year', videoYear);
-    if (movieDetails?.original_title) params.set('original_title', movieDetails.original_title);
-    if (searchType) params.set('stype', searchType);
-    fetch(`/api/tmdb/backdrop?${params.toString()}`)
-      .then(r => r.ok ? r.json() : null)
-      .then(json => { if (!cancelled && json?.data) setTmdbData(json.data); })
-      .catch(() => {});
-    return () => { cancelled = true; };
-  }, [videoTitle, videoYear, movieDetails?.original_title]);
 
   // 当前源和ID
   const [currentSource, setCurrentSource] = useState(
@@ -829,38 +798,6 @@ function PlayPageClient() {
     }
   }, [websrCompareEnabled, websrComparePosition]);
 
-  // 加载详情（豆瓣或bangumi）
-  useEffect(() => {
-    const loadMovieDetails = async () => {
-      if (!videoDoubanId || videoDoubanId === 0 || detail?.source === 'shortdrama') {
-        return;
-      }
-
-      // 检测是否为bangumi ID
-      if (isBangumiId(videoDoubanId)) {
-        // 加载bangumi详情
-        if (loadingBangumiDetails || bangumiDetails) {
-          return;
-        }
-
-        setLoadingBangumiDetails(true);
-        try {
-          const bangumiData = await fetchBangumiDetails(videoDoubanId);
-          if (bangumiData) {
-            setBangumiDetails(bangumiData);
-          }
-        } catch (error) {
-          console.error('Failed to load bangumi details:', error);
-        } finally {
-          setLoadingBangumiDetails(false);
-        }
-      }
-      // 🚀 TanStack Query 会自动加载豆瓣详情和评论，无需手动 useEffect
-    };
-
-    loadMovieDetails();
-  }, [videoDoubanId, loadingBangumiDetails, bangumiDetails]);
-
   // 🚀 豆瓣评论由 useDoubanCommentsQuery 自动加载，无需手动 useEffect
 
   // 加载短剧详情（仅用于显示简介等信息，不影响源搜索）
@@ -1012,94 +949,6 @@ function PlayPageClient() {
   // -----------------------------------------------------------------------------
   // 工具函数（Utils）
   // -----------------------------------------------------------------------------
-
-  // bangumi ID检测（3-6位数字）
-  const isBangumiId = (id: number): boolean => {
-    const length = id.toString().length;
-    return id > 0 && length >= 3 && length <= 6;
-  };
-
-  // bangumi缓存配置
-  const BANGUMI_CACHE_EXPIRE = 4 * 60 * 60 * 1000; // 4小时，和douban详情一致
-
-  // bangumi缓存工具函数（统一存储）
-  const getBangumiCache = async (id: number) => {
-    try {
-      const cacheKey = `bangumi-details-${id}`;
-      // 优先从统一存储获取
-      const cached = await ClientCache.get(cacheKey);
-      if (cached) return cached;
-      
-      // 兜底：从localStorage获取（兼容性）
-      if (typeof localStorage !== 'undefined') {
-        const localCached = localStorage.getItem(cacheKey);
-        if (localCached) {
-          const { data, expire } = JSON.parse(localCached);
-          if (Date.now() <= expire) {
-            return data;
-          }
-          localStorage.removeItem(cacheKey);
-        }
-      }
-      
-      return null;
-    } catch (e) {
-      console.warn('获取Bangumi缓存失败:', e);
-      return null;
-    }
-  };
-
-  const setBangumiCache = async (id: number, data: any) => {
-    try {
-      const cacheKey = `bangumi-details-${id}`;
-      const expireSeconds = Math.floor(BANGUMI_CACHE_EXPIRE / 1000); // 转换为秒
-      
-      // 主要存储：统一存储
-      await ClientCache.set(cacheKey, data, expireSeconds);
-      
-      // 兜底存储：localStorage（兼容性）
-      if (typeof localStorage !== 'undefined') {
-        try {
-          const cacheData = {
-            data,
-            expire: Date.now() + BANGUMI_CACHE_EXPIRE,
-            created: Date.now()
-          };
-          localStorage.setItem(cacheKey, JSON.stringify(cacheData));
-        } catch (e) {
-          // localStorage可能满了，忽略错误
-        }
-      }
-    } catch (e) {
-      console.warn('设置Bangumi缓存失败:', e);
-    }
-  };
-
-  // 获取bangumi详情（带缓存）
-  const fetchBangumiDetails = async (bangumiId: number) => {
-    // 检查缓存
-    const cached = await getBangumiCache(bangumiId);
-    if (cached) {
-      console.log(`Bangumi详情缓存命中: ${bangumiId}`);
-      return cached;
-    }
-
-    try {
-      const response = await fetch(`/api/proxy/bangumi?path=v0/subjects/${bangumiId}`);
-      if (response.ok) {
-        const bangumiData = await response.json();
-        
-        // 保存到缓存
-        await setBangumiCache(bangumiId, bangumiData);
-        console.log(`Bangumi详情已缓存: ${bangumiId}`);
-        
-        return bangumiData;
-      }
-    } catch (error) {
-      console.log('Failed to fetch bangumi details:', error);
-    }
-    return null;
-  };
 
   /**
    * 生成搜索查询的多种变体，提高搜索命中率
@@ -4579,40 +4428,6 @@ function PlayPageClient() {
             },
           },
           {
-            name: '外部弹幕',
-            html: '外部弹幕',
-            icon: '<text x="50%" y="50%" font-size="14" font-weight="bold" text-anchor="middle" dominant-baseline="middle" fill="#ffffff">外</text>',
-            tooltip: externalDanmuEnabled ? '外部弹幕已开启' : '外部弹幕已关闭',
-            switch: externalDanmuEnabled,
-            onSwitch: function (item: any) {
-              const nextState = !item.switch;
-
-              // 🚀 使用优化后的弹幕操作处理函数
-              handleDanmuOperationOptimized(nextState);
-
-              // 更新tooltip显示
-              item.tooltip = nextState ? '外部弹幕已开启' : '外部弹幕已关闭';
-
-              return nextState; // 立即返回新状态
-            },
-          },
-          {
-            name: '弹幕设置',
-            html: '弹幕设置',
-            tooltip: '打开弹幕设置面板',
-            icon: '<text x="50%" y="50%" font-size="14" font-weight="bold" text-anchor="middle" dominant-baseline="middle" fill="#ffffff">弹</text>',
-            // 🎨 点击式按钮，打开美化的弹幕设置面板
-            onClick: function () {
-              setIsDanmuSettingsPanelOpen(true);
-              // 关闭settings菜单
-              if (artPlayerRef.current) {
-                artPlayerRef.current.setting.show = false;
-              }
-              // ✅ 必须返回tooltip文本，否则ArtPlayer会设置为undefined
-              return '打开弹幕设置面板';
-            },
-          },
-          {
             width: 200,
             html: '显示模式',
             icon: '<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"></rect><line x1="8" y1="21" x2="16" y2="21"></line><line x1="12" y1="17" x2="12" y2="21"></line></svg>',
@@ -4730,26 +4545,6 @@ function PlayPageClient() {
               handleNextEpisode();
             },
           },
-          // 🚀 简单弹幕发送按钮（仅Web端显示）
-          ...(isMobile ? [] : [{
-            position: 'right',
-            html: '<span class="hint--top" aria-label="发送弹幕">弹</span>',
-            tooltip: '发送弹幕',
-            click: function () {
-              if (artPlayerRef.current?.plugins?.artplayerPluginDanmuku) {
-                // 手动弹出输入框发送弹幕
-                const text = prompt('请输入弹幕内容', '');
-                if (text && text.trim()) {
-                  artPlayerRef.current.plugins.artplayerPluginDanmuku.emit({
-                    text: text.trim(),
-                    time: artPlayerRef.current.currentTime,
-                    color: '#FFFFFF',
-                    mode: 0,
-                  });
-                }
-              }
-            },
-          }]),
           // 音轨切换按钮
           buildAudioTrackControl(),
         ],
@@ -6249,29 +6044,28 @@ function PlayPageClient() {
 
         {/* 详情展示 */}
         <PlayInfoPanel
-          title={tmdbData?.title || videoTitle}
-          year={tmdbData?.year || videoYear}
+          title={videoTitle}
+          year={videoYear}
           cover={videoCover}
           sourceName={detail?.source_name}
           totalEpisodes={totalEpisodes}
           currentEpisodeIndex={currentEpisodeIndex}
           episodeName={detail?.episodes_titles?.[currentEpisodeIndex]}
-          backdropUrl={tmdbData?.backdrop || (movieDetails?.backdrop ? `/api/image-proxy?url=${encodeURIComponent(movieDetails.backdrop)}` : null)}
-          tmdbPoster={tmdbData?.poster}
-          tmdbOverview={tmdbData?.overview}
-          tmdbRating={tmdbData?.rating}
-          tmdbLogo={tmdbData?.logo}
-          tmdbNumberOfSeasons={tmdbData?.numberOfSeasons}
+          backdropUrl={
+            movieDetails?.backdrop
+              ? `/api/image-proxy?url=${encodeURIComponent(movieDetails.backdrop)}`
+              : null
+          }
           favorited={favorited}
           onToggleFavorite={handleToggleFavorite}
           detail={detail}
           movieDetails={movieDetails}
-          bangumiDetails={bangumiDetails}
+          bangumiDetails={null}
           shortdramaDetails={shortdramaDetails}
           movieComments={movieComments}
           commentsError={commentsError?.message || null}
           loadingMovieDetails={loadingMovieDetails}
-          loadingBangumiDetails={loadingBangumiDetails}
+          loadingBangumiDetails={false}
           loadingComments={loadingComments}
           loadingCelebrityWorks={loadingCelebrityWorks}
           selectedCelebrityName={selectedCelebrityName}

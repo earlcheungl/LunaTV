@@ -4,24 +4,21 @@
 
 import { ChevronRight, Film, Tv } from 'lucide-react';
 import Link from 'next/link';
-import { Suspense, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useQuery, queryOptions } from '@tanstack/react-query';
 
 import { DoubanItem } from '@/lib/types';
-import { getDoubanDetails, getDoubanRecommends } from '@/lib/douban.client';
+import { getDoubanRecommends } from '@/lib/douban.client';
 import { getAuthInfoFromBrowserCookie } from '@/lib/auth';
 
-import { CinematicLoadingFallback } from '@/components/CinematicLoadingFallback';
 import { useFavoritesQuery } from '@/hooks/useFavoritesQuery';
 import { usePlayRecordsQuery } from '@/hooks/usePlayRecordsQuery';
-import { useHomePageQueries } from '@/hooks/useHomePageQueries';
 
 import CapsuleSwitch from '@/components/CapsuleSwitch';
 import ContinueWatching from '@/components/ContinueWatching';
 import PageLayout from '@/components/PageLayout';
 import SectionTitle from '@/components/SectionTitle';
 import SkeletonCard from '@/components/SkeletonCard';
-import { useSite } from '@/components/SiteProvider';
 import VideoCard from '@/components/VideoCard';
 
 // Query Options 工厂函数
@@ -68,7 +65,6 @@ const hotTvShowsOptions = () => queryOptions({
 });
 
 export default function HomeClient() {
-  const { siteName } = useSite();
   const [authInfo, setAuthInfo] = useState<any>(null);
   const [activeTab, setActiveTab] = useState<'home' | 'favorites'>('home');
 

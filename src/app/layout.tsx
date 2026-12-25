@@ -1,7 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
 import type { Metadata, Viewport } from 'next';
-import { Inter } from 'next/font/google';
 import { cookies } from 'next/headers';
 import { Suspense } from 'react';
 import { Toaster } from 'sonner';
@@ -22,7 +21,6 @@ import QueryProvider from '../components/QueryProvider';
 import { CinematicLoadingFallback } from '../components/CinematicLoadingFallback';
 import RouteWarmup from '../components/RouteWarmup';
 
-const inter = Inter({ subsets: ['latin'] });
 export const dynamic = 'force-dynamic';
 
 // 动态生成 metadata，支持配置更新后的标题变化
@@ -126,7 +124,7 @@ export default async function RootLayout({
       </head>
       <body
         translate='no'
-        className={`${inter.className} min-h-screen bg-white text-gray-900 dark:bg-black dark:text-gray-200`}
+        className='font-sans min-h-screen bg-white text-gray-900 dark:bg-black dark:text-gray-200'
       >
         <div
           className='fixed top-0 left-0 right-0 z-1000 bg-black md:hidden'

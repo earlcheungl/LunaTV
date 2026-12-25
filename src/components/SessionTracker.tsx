@@ -18,6 +18,16 @@ export function SessionTracker() {
           return;
         }
 
+        // localstorage 模式不支持服务端用户统计，跳过，避免无效 401 请求
+        const runtimeWindow = window as Window & {
+          RUNTIME_CONFIG?: { STORAGE_TYPE?: string };
+        };
+        const storageType =
+          runtimeWindow.RUNTIME_CONFIG?.STORAGE_TYPE || 'localstorage';
+        if (storageType === 'localstorage') {
+          return;
+        }
+
         // 检查用户是否已登录（兼容 user_auth 和 auth cookie）
         const authCookie = document.cookie.split(';').find(cookie => {
           const trimmed = cookie.trim();

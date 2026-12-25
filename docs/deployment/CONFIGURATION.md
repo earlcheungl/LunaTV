@@ -106,6 +106,30 @@
 > - **私有部署（NAS/家庭服务器/内网环境）**：如果视频源、图片或 CMS 接口使用内网地址（如 `192.168.x.x`、`10.x.x.x`），需设置 `DISABLE_SSRF_PROTECTION=true`
 > - **安全警告**：禁用 SSRF 防护会允许访问内网资源，仅适用于私有部署环境。详见 [安全文档](../security/SECURITY.md#-ssrf-防护说明)
 
+### 低性能服务器 / 加载优化
+
+以下变量均有默认值，通常无需设置；低配 VPS、NAS 或内存较小的服务器可按需调整：
+
+| 变量 | 说明 | 默认值 |
+| --- | --- | --- |
+| `SEARCH_CONCURRENCY` | 搜索时同时请求的源数量 | `4` |
+| `SEARCH_SOURCE_TIMEOUT_MS` | 单个搜索源超时时间（毫秒） | `15000` |
+| `DOUBAN_RECOMMENDS_CACHE_MS` | 豆瓣推荐服务端内存缓存时长（毫秒） | `600000` |
+| `IMAGE_PROXY_CACHE_MB` | 图片代理进程内缓存上限（MB，0 表示关闭） | `32` |
+| `IMAGE_PROXY_CACHE_MAX_ITEM_KB` | 单张图片可缓存的最大体积（KB） | `2048` |
+| `NODE_HEAP_MB` | Docker 中 Node 堆内存上限（MB） | `512` |
+| `KVROCKS_WORKERS` | Kvrocks 工作线程数 | `2` |
+| `KVROCKS_MAX_CLIENTS` | Kvrocks 最大客户端连接数 | `512` |
+| `KVROCKS_BLOCK_CACHE_MB` | Kvrocks RocksDB block cache（MB） | `256` |
+| `KVROCKS_WRITE_BUFFER_MB` | Kvrocks RocksDB 写缓冲（MB） | `32` |
+| `KVROCKS_MAX_WRITE_BUFFERS` | Kvrocks 写缓冲数量 | `2` |
+| `KVROCKS_MAX_TOTAL_WAL_MB` | Kvrocks 最大 WAL 总量（MB） | `256` |
+| `KVROCKS_MAX_OPEN_FILES` | Kvrocks RocksDB 最大打开文件数 | `1024` |
+| `MEM_LIMIT` | 仅 `docker-compose.yml`：容器内存上限 | `1024m` |
+| `CPU_LIMIT` | 仅 `docker-compose.yml`：容器 CPU 上限 | `1.5` |
+
+> ⚠️ `NEXT_PUBLIC_*` 变量会在**构建时**内联进产物，修改后需要重新构建镜像；其他变量可在运行时调整。
+
 ### 豆瓣代理说明
 
 **DOUBAN_PROXY_TYPE 选项**：

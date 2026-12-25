@@ -3,6 +3,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 
 import { getAuthInfoFromCookie } from '@/lib/auth';
+import { mapWithConcurrency, parsePositiveInt } from '@/lib/concurrency';
 import { getAvailableApiSites, getCacheTime, getConfig } from '@/lib/config';
 import { searchFromApi } from '@/lib/downstream';
 import { generateSearchVariants } from '@/lib/downstream';
@@ -81,25 +82,37 @@ export async function GET(request: NextRequest) {
   // 优化：预计算搜索变体，智能生成（普通查询1个，需要变体的2个）
   const searchVariants = generateSearchVariants(query);
 
-  // 添加超时控制和错误处理，避免慢接口拖累整体响应
-  const searchPromises = apiSites.map((site) =>
-    Promise.race([
-      searchFromApi(site, query, searchVariants), // 传入预计算的变体
-      new Promise((_, reject) =>
-        setTimeout(() => reject(new Error(`${site.name} timeout`)), 20000)
-      ),
-    ]).catch((err) => {
-      console.warn(`搜索失败 ${site.name}:`, err.message);
-      return []; // 返回空数组而不是抛出错误
-    })
+  // 限制同时请求的源数量，避免低性能服务器瞬间发起过多外部请求
+  const searchConcurrency = parsePositiveInt(
+    process.env.SEARCH_CONCURRENCY,
+    4
+  );
+  const sourceTimeoutMs = parsePositiveInt(
+    process.env.SEARCH_SOURCE_TIMEOUT_MS,
+    15000
   );
 
   try {
-    const results = await Promise.allSettled(searchPromises);
-    const successResults = results
-      .filter((result) => result.status === 'fulfilled')
-      .map((result) => (result as PromiseFulfilledResult<any>).value);
-    let flattenedResults = successResults.flat();
+    // 添加超时控制和错误处理，避免慢接口拖累整体响应
+    const sourceResults = await mapWithConcurrency(
+      apiSites,
+      searchConcurrency,
+      (site) =>
+        Promise.race([
+          searchFromApi(site, query, searchVariants), // 传入预计算的变体
+          new Promise<never>((_, reject) =>
+            setTimeout(
+              () => reject(new Error(`${site.name} timeout`)),
+              sourceTimeoutMs
+            )
+          ),
+        ]).catch((err) => {
+          console.warn(`搜索失败 ${site.name}:`, err.message);
+          return []; // 返回空数组而不是抛出错误
+        })
+    );
+
+    let flattenedResults = sourceResults.flat();
     if (!config.SiteConfig.DisableYellowFilter) {
       flattenedResults = flattenedResults.filter((result) => {
         const typeName = result.type_name || '';

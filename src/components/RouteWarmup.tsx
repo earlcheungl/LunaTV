@@ -11,14 +11,11 @@ type IdleWindow = Window & {
   cancelIdleCallback?: (handle: number) => void;
 };
 
-// 常用路由预热列表
+// 常用路由预热列表（仅包含精简版实际存在的路由，避免预热 404 浪费服务端资源）
 const DEFAULT_WARMUP_ROUTES = [
-  '/',
   '/douban?type=movie',
   '/douban?type=tv',
-  '/shortdrama',
-  '/live',
-  '/source-browser',
+  '/search',
 ];
 
 const warmedRoutes = new Set<string>();

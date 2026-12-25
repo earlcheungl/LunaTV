@@ -9,7 +9,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useInfiniteQuery, infiniteQueryOptions } from '@tanstack/react-query';
 
 import { isAIRecommendFeatureDisabled } from '@/lib/ai-recommend.client';
-import { GetBangumiCalendarData } from '@/lib/bangumi.client';
 import {
   getDoubanCategories,
   getDoubanList,
@@ -48,37 +47,6 @@ const doubanListOptions = (
           pageLimit: PAGE_SIZE,
           pageStart: pageParam * PAGE_SIZE,
         });
-      }
-      return { code: 200, message: 'success', list: [] };
-    } else if (type === 'anime' && primarySelection === '每日放送') {
-      if (pageParam > 0) {
-        return { code: 200, message: 'success', list: [] };
-      }
-      const calendarData = await GetBangumiCalendarData();
-      // Guard against non-array response (API blocked or error in CN environment)
-      if (!Array.isArray(calendarData)) {
-        console.warn('[Bangumi] Calendar data is not an array, API may be blocked:', calendarData);
-        return { code: 200, message: 'success', list: [] };
-      }
-      const weekdayData = calendarData.find((item) => item.weekday.en === selectedWeekday);
-      if (weekdayData) {
-        return {
-          code: 200,
-          message: 'success',
-          list: weekdayData.items.map((item) => ({
-            id: item.id?.toString() || '',
-            title: item.name_cn || item.name,
-            poster:
-              item.images?.large ||
-              item.images?.common ||
-              item.images?.medium ||
-              item.images?.small ||
-              item.images?.grid ||
-              '/placeholder-poster.jpg',
-            rate: item.rating?.score?.toFixed(1) || '',
-            year: item.air_date?.split('-')?.[0] || '',
-          })),
-        };
       }
       return { code: 200, message: 'success', list: [] };
     } else if (type === 'anime') {
@@ -154,7 +122,7 @@ function DoubanPageClient() {
   const [primarySelection, setPrimarySelection] = useState<string>(() => {
     if (type === 'movie') return '热门';
     if (type === 'tv' || type === 'show') return '最近热门';
-    if (type === 'anime') return '每日放送';
+    if (type === 'anime') return '番剧';
     return '';
   });
   const [secondarySelection, setSecondarySelection] = useState<string>(() => {
@@ -173,7 +141,7 @@ function DoubanPageClient() {
     sort: 'T',
   });
 
-  const [selectedWeekday, setSelectedWeekday] = useState<string>('');
+  const [selectedWeekday] = useState<string>('');
   const [aiEnabled, setAiEnabled] = useState(false);
   const [aiCheckComplete, setAiCheckComplete] = useState(false);
 
@@ -288,7 +256,7 @@ function DoubanPageClient() {
         setPrimarySelection('最近热门');
         setSecondarySelection('show');
       } else if (type === 'anime') {
-        setPrimarySelection('每日放送');
+        setPrimarySelection('番剧');
         setSecondarySelection('全部');
       } else {
         setPrimarySelection('');
@@ -377,10 +345,6 @@ function DoubanPageClient() {
     [multiLevelValues]
   );
 
-  const handleWeekdayChange = useCallback((weekday: string) => {
-    setSelectedWeekday(weekday);
-  }, []);
-
   const getPageTitle = () => {
     return type === 'movie'
       ? '电影'
@@ -394,9 +358,6 @@ function DoubanPageClient() {
   };
 
   const getPageDescription = () => {
-    if (type === 'anime' && primarySelection === '每日放送') {
-      return '来自 Bangumi 番组计划的精选内容';
-    }
     return '来自豆瓣的精选内容';
   };
 
@@ -449,7 +410,6 @@ function DoubanPageClient() {
                   onPrimaryChange={handlePrimaryChange}
                   onSecondaryChange={handleSecondaryChange}
                   onMultiLevelChange={handleMultiLevelChange}
-                  onWeekdayChange={handleWeekdayChange}
                 />
               </div>
             </div>
@@ -527,7 +487,6 @@ function DoubanPageClient() {
                           rate={item.rate}
                           year={item.year}
                           type={mappedType}
-                          isBangumi={type === 'anime' && primarySelection === '每日放送'}
                           aiEnabled={aiEnabled}
                           aiCheckComplete={aiCheckComplete}
                           priority={index < 30}
@@ -641,7 +600,6 @@ function DoubanPageClient() {
                           rate={item.rate}
                           year={item.year}
                           type={mappedType}
-                          isBangumi={type === 'anime' && primarySelection === '每日放送'}
                           aiEnabled={aiEnabled}
                           aiCheckComplete={aiCheckComplete}
                         />
@@ -761,7 +719,7 @@ function DoubanPageClient() {
       {/* 返回顶部悬浮按钮 */}
       <button
         onClick={scrollToTop}
-        className={`fixed bottom-20 md:bottom-6 right-6 z-500 w-12 h-12 bg-green-500/90 hover:bg-green-500 text-white rounded-full shadow-lg backdrop-blur-sm transition-all duration-300 ease-in-out flex items-center justify-center group ${showBackToTop
+        className={`fixed bottom-[calc(5.5rem+env(safe-area-inset-bottom))] md:bottom-6 right-6 z-[500] w-12 h-12 bg-green-500/90 hover:bg-green-500 text-white rounded-full shadow-lg backdrop-blur-sm transition-all duration-300 ease-in-out flex items-center justify-center group ${showBackToTop
           ? 'opacity-100 translate-y-0 pointer-events-auto'
           : 'opacity-0 translate-y-4 pointer-events-none'
           }`}

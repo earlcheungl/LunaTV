@@ -33,8 +33,22 @@ export class SqliteStorage implements IStorage {
   private cleanupTimer: ReturnType<typeof setInterval> | null = null;
 
   constructor() {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const { DatabaseSync } = require('node:sqlite') as { DatabaseSync: new (path: string) => DatabaseSync };
+    // 使用 process.getBuiltinModule 加载 Node 内置模块，避免被 Turbopack 当作
+    // 普通依赖打包成无法解析的内联 require（会导致 standalone 运行时报 MODULE_NOT_FOUND）。
+    const getBuiltinModule = (
+      process as unknown as {
+        getBuiltinModule?: (id: string) => unknown;
+      }
+    ).getBuiltinModule;
+    const sqliteModule = getBuiltinModule?.('node:sqlite') as
+      | { DatabaseSync: new (path: string) => DatabaseSync }
+      | undefined;
+    if (!sqliteModule?.DatabaseSync) {
+      throw new Error(
+        '当前 Node.js 版本不支持 node:sqlite，请升级到 Node.js 22.5+ 或改用其他存储方式'
+      );
+    }
+    const { DatabaseSync } = sqliteModule;
 
     const isBuild = process.env.IS_BUILD_PHASE === 'true';
 

@@ -1,7 +1,6 @@
 import { unstable_cache } from 'next/cache';
 import { NextResponse } from 'next/server';
 
-import { getCacheTime, getConfig } from '@/lib/config';
 import { fetchDoubanWithVerification } from '@/lib/douban-anti-crawler';
 import { getRandomUserAgent, getRandomUserAgentWithInfo, getSecChUaHeaders } from '@/lib/user-agent';
 import { recordRequest } from '@/lib/performance-monitor';
@@ -309,6 +308,19 @@ const fetchMobileApiData = unstable_cache(
   }
 );
 
+/**
+ * 完整详情（Mobile API 版本，带 30 分钟缓存）。
+ * 精简版默认禁用反爬/页面爬取，优先走可直连的 Mobile API，避免无效日志和延时。
+ */
+const fetchMobileDetailsCached = unstable_cache(
+  async (id: string) => fetchFromMobileAPI(id),
+  ['douban-mobile-details'],
+  {
+    revalidate: 1800,
+    tags: ['douban-mobile'],
+  }
+);
+
 // ============================================================================
 // 核心爬虫函数（带缓存）
 // ============================================================================
@@ -569,23 +581,29 @@ export async function GET(request: Request) {
   }
 
   try {
-    // 并行获取详情和移动端API数据
-    const [details, mobileData] = await Promise.all([
-      scrapeDoubanDetails(id),
-      fetchMobileApiData(id),
-    ]);
-
-    // 合并数据：混合使用爬虫和移动端API的优势
-    if (details.code === 200 && details.data && mobileData) {
-      // 预告片来自移动端API
-      details.data.trailerUrl = mobileData.trailerUrl;
-      // Backdrop优先使用爬虫的剧照（横版高清），否则用移动端API的海报
-      if (!details.data.backdrop && mobileData.backdrop) {
-        details.data.backdrop = mobileData.backdrop;
+    // 优先使用 Mobile API（m.douban.com），它是推荐/详情都在用的直连通道；
+    // 只有在 Mobile API 也失败时才回退到页面爬取，避免无意义的反爬校验日志与 2s 限流延迟。
+    let details: any;
+    try {
+      details = await fetchMobileDetailsCached(id);
+    } catch (mobileError) {
+      console.warn(
+        '[Douban] Mobile API 获取详情失败，回退到页面爬取:',
+        mobileError instanceof Error ? mobileError.message : mobileError
+      );
+      const [scraped, trailerAndBackdrop] = await Promise.all([
+        scrapeDoubanDetails(id),
+        fetchMobileApiData(id),
+      ]);
+      details = scraped;
+      if (details?.code === 200 && details.data && trailerAndBackdrop) {
+        details.data.trailerUrl =
+          details.data.trailerUrl || trailerAndBackdrop.trailerUrl;
+        if (!details.data.backdrop && trailerAndBackdrop.backdrop) {
+          details.data.backdrop = trailerAndBackdrop.backdrop;
+        }
       }
     }
-
-    const cacheTime = await getCacheTime();
 
     // 🔍 调试模式：绕过缓存
     // 🎬 Trailer安全缓存：30分钟（与移动端API的unstable_cache保持一致）

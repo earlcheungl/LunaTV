@@ -9,6 +9,12 @@ let trustedNetworkCache: { enabled: boolean; trustedIPs: string[]; blockAdminAcc
 let trustedNetworkCacheTime = 0;
 let trustedNetworkFetched = false;
 let trustedNetworkVersion = ''; // 跟踪配置版本，用于立即失效缓存
+// 并发的冷启动请求复用同一次内部配置读取，避免重复自请求
+let trustedNetworkPending: Promise<{
+  enabled: boolean;
+  trustedIPs: string[];
+  blockAdminAccess: boolean;
+} | null> | null = null;
 
 const CACHE_TTL = 86400000; // 24 小时缓存（配置变化时通过 cookie 版本号立即刷新）
 
@@ -45,44 +51,55 @@ async function getTrustedNetworkFromAPI(request: NextRequest): Promise<{ enabled
     }
   }
 
-  try {
-    const url = new URL('/api/server-config', request.url);
-    url.searchParams.set('key', 'TrustedNetworkConfig');
-
-    const response = await fetch(url.toString(), {
-      headers: {
-        'x-internal-request': 'true',
-      },
-    });
-
-    trustedNetworkFetched = true;
-    trustedNetworkCacheTime = now;
-
-    if (response.ok) {
-      const data = await response.json();
-      if (data.TrustedNetworkConfig) {
-        trustedNetworkCache = {
-          enabled: data.TrustedNetworkConfig.enabled ?? false,
-          trustedIPs: data.TrustedNetworkConfig.trustedIPs || [],
-          blockAdminAccess: data.TrustedNetworkConfig.blockAdminAccess === true,
-        };
-
-        if (!trustedNetworkCache.enabled) {
-          return null;
-        }
-
-        return trustedNetworkCache;
-      }
-    }
-
-    // API 返回但没有配置 - 标记为禁用而不是 null，这样走禁用缓存逻辑
-    trustedNetworkCache = { enabled: false, trustedIPs: [], blockAdminAccess: false };
-  } catch {
-    // 请求失败时标记为禁用，使用长缓存时间避免频繁重试
-    trustedNetworkCache = { enabled: false, trustedIPs: [], blockAdminAccess: false };
+  // 已有一个在途读取时直接复用，避免冷启动时多个请求同时触发内部自请求
+  if (trustedNetworkPending) {
+    return trustedNetworkPending;
   }
 
-  return null;
+  trustedNetworkPending = (async () => {
+    try {
+      const url = new URL('/api/server-config', request.url);
+      url.searchParams.set('key', 'TrustedNetworkConfig');
+
+      const response = await fetch(url.toString(), {
+        headers: {
+          'x-internal-request': 'true',
+        },
+      });
+
+      trustedNetworkFetched = true;
+      trustedNetworkCacheTime = now;
+
+      if (response.ok) {
+        const data = await response.json();
+        if (data.TrustedNetworkConfig) {
+          trustedNetworkCache = {
+            enabled: data.TrustedNetworkConfig.enabled ?? false,
+            trustedIPs: data.TrustedNetworkConfig.trustedIPs || [],
+            blockAdminAccess: data.TrustedNetworkConfig.blockAdminAccess === true,
+          };
+
+          if (!trustedNetworkCache.enabled) {
+            return null;
+          }
+
+          return trustedNetworkCache;
+        }
+      }
+
+      // API 返回但没有配置 - 标记为禁用而不是 null，这样走禁用缓存逻辑
+      trustedNetworkCache = { enabled: false, trustedIPs: [], blockAdminAccess: false };
+    } catch {
+      // 请求失败时标记为禁用，使用长缓存时间避免频繁重试
+      trustedNetworkCache = { enabled: false, trustedIPs: [], blockAdminAccess: false };
+    }
+
+    return null;
+  })().finally(() => {
+    trustedNetworkPending = null;
+  });
+
+  return trustedNetworkPending;
 }
 
 // 获取信任网络配置（环境变量优先，然后数据库）

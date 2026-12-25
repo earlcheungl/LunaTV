@@ -71,25 +71,25 @@ async function getCache(key: string): Promise<any | null> {
 
 // 统一缓存设置方法
 async function setCache(key: string, data: any, expireSeconds: number): Promise<void> {
+  // 主要存储：统一存储（失败不影响本地兜底缓存写入）
   try {
-    // 主要存储：统一存储
     await ClientCache.set(key, data, expireSeconds);
-    
-    // 兜底存储：localStorage（兼容性，短期缓存）
-    if (typeof localStorage !== 'undefined') {
-      try {
-        const cacheData = {
-          data,
-          expire: Date.now() + expireSeconds * 1000,
-          created: Date.now()
-        };
-        localStorage.setItem(key, JSON.stringify(cacheData));
-      } catch (e) {
-        // localStorage可能满了，忽略错误
-      }
-    }
   } catch (e) {
     console.warn('设置豆瓣缓存失败:', e);
+  }
+
+  // 兜底存储：localStorage（兼容性，短期缓存）
+  if (typeof localStorage !== 'undefined') {
+    try {
+      const cacheData = {
+        data,
+        expire: Date.now() + expireSeconds * 1000,
+        created: Date.now()
+      };
+      localStorage.setItem(key, JSON.stringify(cacheData));
+    } catch (e) {
+      // localStorage可能满了，忽略错误
+    }
   }
 }
 

@@ -22,6 +22,13 @@ COPY . .
 
 # 在构建阶段设置 DOCKER_BUILD，启用 standalone 输出
 ENV DOCKER_BUILD=true
+ENV NEXT_TELEMETRY_DISABLED=1
+
+# NEXT_PUBLIC_* 变量会被内联进构建产物，必须在构建阶段就设置好。
+# 只在运行阶段设置不会生效，否则会以 localstorage 模式运行，导致登录态缺少 username、
+# 搜索/详情接口返回 401，且 Kvrocks 不会被使用。
+ARG NEXT_PUBLIC_STORAGE_TYPE=kvrocks
+ENV NEXT_PUBLIC_STORAGE_TYPE=${NEXT_PUBLIC_STORAGE_TYPE}
 
 # 生成生产构建
 RUN pnpm run build
@@ -86,6 +93,10 @@ RUN chmod +x ./docker-start.sh
 USER root
 
 EXPOSE 3000 6666
+
+# 健康检查：登录页无需鉴权，适合用于判断应用是否已就绪
+HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=3 \
+  CMD curl -fsS "http://127.0.0.1:${PORT:-3000}/login" >/dev/null || exit 1
 
 # 使用 Docker 启动脚本，同时启动 Kvrocks 和 Next.js
 CMD ["./docker-start.sh"]

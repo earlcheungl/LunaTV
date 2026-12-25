@@ -1,7 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any, no-console, @typescript-eslint/no-non-null-assertion */
 
-import { unstable_noStore } from 'next/cache';
-
 import { db } from '@/lib/db';
 
 import { AdminConfig } from './admin.types';
@@ -45,6 +43,11 @@ export const API_CONFIG = {
 };
 
 let cachedConfig: AdminConfig;
+// 配置内存缓存：避免每次请求都读库/合并用户列表，低性能环境尤为重要
+let cachedConfigAt = 0;
+// 正在进行中的读取，避免冷启动/并发请求同时打库
+let pendingConfig: Promise<AdminConfig> | null = null;
+const CONFIG_TTL_MS = 5 * 60 * 1000;
 
 export function refineConfig(adminConfig: AdminConfig): AdminConfig {
   let fileConfig: ConfigFileStruct;
@@ -202,27 +205,55 @@ async function getInitConfig(configFile: string): Promise<AdminConfig> {
 }
 
 export async function getConfig(): Promise<AdminConfig> {
-  unstable_noStore();
-
-  let adminConfig: AdminConfig | null = null;
-  try {
-    adminConfig = await db.getAdminConfig();
-  } catch (e) {
-    console.error('获取管理员配置失败:', e);
+  // 命中未过期的内存缓存
+  if (cachedConfig && Date.now() - cachedConfigAt < CONFIG_TTL_MS) {
+    return cachedConfig;
   }
 
-  if (!adminConfig) {
-    adminConfig = await getInitConfig("");
+  // 已有在途读取则复用，避免并发重复打库
+  if (pendingConfig) {
+    return pendingConfig;
   }
-  adminConfig = await configSelfCheck(adminConfig);
 
-  cachedConfig = adminConfig;
+  pendingConfig = (async () => {
+    let adminConfig: AdminConfig | null = null;
+    try {
+      adminConfig = await db.getAdminConfig();
+    } catch (e) {
+      console.error('获取管理员配置失败:', e);
+      // 读库失败时回退到旧缓存，避免整站不可用
+      if (cachedConfig) {
+        cachedConfigAt = Date.now();
+        return cachedConfig;
+      }
+    }
 
-  return adminConfig;
+    const needInit = !adminConfig;
+    if (!adminConfig) {
+      adminConfig = await getInitConfig("");
+    }
+    adminConfig = await configSelfCheck(adminConfig);
+    cachedConfig = adminConfig;
+    cachedConfigAt = Date.now();
+    // 仅在首次初始化时回写，避免每次缓存过期都产生一次写库
+    if (needInit) {
+      try {
+        await db.saveAdminConfig(cachedConfig);
+      } catch (e) {
+        console.error('保存管理员配置失败:', e);
+      }
+    }
+    return cachedConfig;
+  })().finally(() => {
+    pendingConfig = null;
+  });
+
+  return pendingConfig;
 }
 
 export function clearConfigCache(): void {
   cachedConfig = null as any;
+  cachedConfigAt = 0;
 }
 
 export async function configSelfCheck(adminConfig: AdminConfig): Promise<AdminConfig> {
@@ -289,6 +320,7 @@ export async function getCacheTime(): Promise<number> {
 // 设置缓存的配置
 export function setCachedConfig(config: AdminConfig): void {
   cachedConfig = config;
+  cachedConfigAt = Date.now();
 }
 
 // 重置配置
@@ -296,4 +328,5 @@ export async function resetConfig(): Promise<void> {
   const defaultConfig = await getInitConfig("");
   await db.saveAdminConfig(defaultConfig);
   cachedConfig = defaultConfig;
+  cachedConfigAt = Date.now();
 }

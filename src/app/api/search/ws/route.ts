@@ -3,6 +3,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 
 import { getAuthInfoFromCookie } from '@/lib/auth';
+import { parsePositiveInt } from '@/lib/concurrency';
 import { getAvailableApiSites, getConfig } from '@/lib/config';
 import { searchFromApi } from '@/lib/downstream';
 import { yellowWords } from '@/lib/yellow';
@@ -31,7 +32,17 @@ export async function GET(request: NextRequest) {
   }
 
   const config = await getConfig();
-   const apiSites = await getAvailableApiSites();
+  const apiSites = await getAvailableApiSites();
+
+  // 限制同时搜索的源数量，降低低性能服务器的 CPU / 内存 / 出站连接峰值
+  const searchConcurrency = parsePositiveInt(
+    process.env.SEARCH_CONCURRENCY,
+    4
+  );
+  const sourceTimeoutMs = parsePositiveInt(
+    process.env.SEARCH_SOURCE_TIMEOUT_MS,
+    15000
+  );
 
   // 共享状态
   let streamClosed = false;
@@ -44,7 +55,10 @@ export async function GET(request: NextRequest) {
       // 辅助函数：安全地向控制器写入数据
       const safeEnqueue = (data: Uint8Array) => {
         try {
-          if (streamClosed || (!controller.desiredSize && controller.desiredSize !== 0)) {
+          if (
+            streamClosed ||
+            (!controller.desiredSize && controller.desiredSize !== 0)
+          ) {
             // 流已标记为关闭或控制器已关闭
             return false;
           }
@@ -63,7 +77,7 @@ export async function GET(request: NextRequest) {
         type: 'start',
         query,
         totalSources: apiSites.length,
-        timestamp: Date.now()
+        timestamp: Date.now(),
       })}\n\n`;
 
       if (!safeEnqueue(encoder.encode(startEvent))) {
@@ -74,29 +88,32 @@ export async function GET(request: NextRequest) {
       let completedSources = 0;
       const allResults: any[] = [];
 
-      // 为每个源创建搜索 Promise
-      const searchPromises = apiSites.map(async (site) => {
+      const runSite = async (site: (typeof apiSites)[number]) => {
         try {
           // 添加超时控制
           const searchPromise = Promise.race([
             searchFromApi(site, query),
-            new Promise((_, reject) =>
-              setTimeout(() => reject(new Error(`${site.name} timeout`)), 20000)
+            new Promise<never>((_, reject) =>
+              setTimeout(
+                () => reject(new Error(`${site.name} timeout`)),
+                sourceTimeoutMs
+              )
             ),
           ]);
 
-          const results = await searchPromise as any[];
+          const results = (await searchPromise) as any[];
 
           // 过滤黄色内容
           let filteredResults = results;
           if (!config.SiteConfig.DisableYellowFilter) {
             filteredResults = results.filter((result) => {
               const typeName = result.type_name || '';
-              return !yellowWords.some((word: string) => typeName.includes(word));
+              return !yellowWords.some((word: string) =>
+                typeName.includes(word)
+              );
             });
           }
 
-          // 发送该源的搜索结果
           completedSources++;
 
           if (!streamClosed) {
@@ -105,7 +122,7 @@ export async function GET(request: NextRequest) {
               source: site.key,
               sourceName: site.name,
               results: filteredResults,
-              timestamp: Date.now()
+              timestamp: Date.now(),
             })}\n\n`;
 
             if (!safeEnqueue(encoder.encode(sourceEvent))) {
@@ -117,7 +134,6 @@ export async function GET(request: NextRequest) {
           if (filteredResults.length > 0) {
             allResults.push(...filteredResults);
           }
-
         } catch (error) {
           console.warn(`搜索失败 ${site.name}:`, error);
 
@@ -130,7 +146,7 @@ export async function GET(request: NextRequest) {
               source: site.key,
               sourceName: site.name,
               error: error instanceof Error ? error.message : '搜索失败',
-              timestamp: Date.now()
+              timestamp: Date.now(),
             })}\n\n`;
 
             if (!safeEnqueue(encoder.encode(errorEvent))) {
@@ -139,32 +155,42 @@ export async function GET(request: NextRequest) {
             }
           }
         }
+      };
 
-        // 检查是否所有源都已完成
-        if (completedSources === apiSites.length) {
-          if (!streamClosed) {
-            // 发送最终完成事件
-            const completeEvent = `data: ${JSON.stringify({
-              type: 'complete',
-              totalResults: allResults.length,
-              completedSources,
-              timestamp: Date.now()
-            })}\n\n`;
+      // 并发受限的任务池：每个 worker 依次领取下一个源
+      let nextIndex = 0;
+      const worker = async () => {
+        while (!streamClosed) {
+          const index = nextIndex++;
+          if (index >= apiSites.length) return;
+          await runSite(apiSites[index]);
+        }
+      };
 
-            if (safeEnqueue(encoder.encode(completeEvent))) {
-              // 只有在成功发送完成事件后才关闭流
-              try {
-                controller.close();
-              } catch (error) {
-                console.warn('Failed to close controller:', error);
-              }
-            }
+      await Promise.all(
+        Array.from(
+          { length: Math.min(searchConcurrency, apiSites.length) },
+          worker
+        )
+      );
+
+      // 所有源都已完成且连接仍然有效时，发送完成事件并关闭流
+      if (completedSources === apiSites.length && !streamClosed) {
+        const completeEvent = `data: ${JSON.stringify({
+          type: 'complete',
+          totalResults: allResults.length,
+          completedSources,
+          timestamp: Date.now(),
+        })}\n\n`;
+
+        if (safeEnqueue(encoder.encode(completeEvent))) {
+          try {
+            controller.close();
+          } catch (error) {
+            console.warn('Failed to close controller:', error);
           }
         }
-      });
-
-      // 等待所有搜索完成
-      await Promise.allSettled(searchPromises);
+      }
     },
 
     cancel() {

@@ -2307,7 +2307,7 @@ function SearchPageClient() {
 
               {/* Footer */}
               {isLoading && (filteredAggResults.length > 0 || filteredAllResults.length > 0) ? (
-                <div className='fixed bottom-0 left-0 right-0 z-50 flex justify-center py-3 bg-white/98 dark:bg-gray-900/98 border-t border-gray-200/80 dark:border-gray-700/80'>
+                <div className='fixed bottom-[calc(57px+env(safe-area-inset-bottom))] md:bottom-0 left-0 right-0 z-40 flex justify-center py-3 bg-white/98 dark:bg-gray-900/98 border-t border-gray-200/80 dark:border-gray-700/80'>
                   <div className='flex items-center gap-2 text-sm text-gray-600 dark:text-gray-400'>
                     <div className='animate-spin rounded-full h-4 w-4 border-2 border-gray-300 dark:border-gray-600 border-t-green-500 dark:border-t-green-400'></div>
                     <span>正在搜索更多结果...</span>
@@ -2506,7 +2506,7 @@ function SearchPageClient() {
       {/* 返回顶部悬浮按钮 */}
       <button
         onClick={scrollToTop}
-        className={`fixed bottom-20 right-6 md:bottom-6 z-50 w-12 h-12 bg-green-500 hover:bg-green-600 text-white rounded-full shadow-lg hover:shadow-xl transition-all duration-300 flex items-center justify-center ${showBackToTop
+        className={`fixed bottom-[calc(5.5rem+env(safe-area-inset-bottom))] right-6 md:bottom-6 z-50 w-12 h-12 bg-green-500 hover:bg-green-600 text-white rounded-full shadow-lg hover:shadow-xl transition-all duration-300 flex items-center justify-center ${showBackToTop
           ? 'opacity-100 translate-y-0'
           : 'opacity-0 translate-y-4 pointer-events-none'
           }`}
