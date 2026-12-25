@@ -15,12 +15,8 @@ import { useDanmu } from '@/hooks/useDanmu';
 import type { DanmuManualOverride } from '@/hooks/useDanmu';
 import DanmuManualMatchModal, { type DanmuManualSelection } from '@/components/DanmuManualMatchModal';
 import EpisodeSelector from '@/components/EpisodeSelector';
-import AcgSearch from '@/components/AcgSearch';
 import PageLayout from '@/components/PageLayout';
 import SkipController, { SkipSettingsButton } from '@/components/SkipController';
-import VideoCard from '@/components/VideoCard';
-import CommentSection from '@/components/play/CommentSection';
-import FavoriteButton from '@/components/play/FavoriteButton';
 import CollapseButton from '@/components/play/CollapseButton';
 import BackToTopButton from '@/components/play/BackToTopButton';
 import LoadingScreen from '@/components/play/LoadingScreen';
@@ -29,7 +25,6 @@ import VideoLoadingOverlay from '@/components/play/VideoLoadingOverlay';
 import WatchRoomSyncBanner from '@/components/play/WatchRoomSyncBanner';
 import SourceSwitchDialog from '@/components/play/SourceSwitchDialog';
 import OwnerChangeDialog from '@/components/play/OwnerChangeDialog';
-import VideoCoverDisplay from '@/components/play/VideoCoverDisplay';
 import PlayErrorDisplay from '@/components/play/PlayErrorDisplay';
 import DanmuSettingsPanel from '@/components/play/DanmuSettingsPanel';
 import WebSRSettingsPanel from '@/components/play/WebSRSettingsPanel';
@@ -50,7 +45,7 @@ import {
   savePlayRecord,
   subscribeToDataUpdates,
 } from '@/lib/db.client';
-import { getDoubanDetails, getDoubanComments, getDoubanActorMovies } from '@/lib/douban.client';
+import { getDoubanDetails } from '@/lib/douban.client';
 import { SearchResult } from '@/lib/types';
 import { applyVideoPlayProxy, getVideoResolutionFromM3u8, processImageUrl, stripVideoPlayProxy, VideoSourceTestResult } from '@/lib/utils';
 import { useWatchRoomContextSafe } from '@/components/WatchRoomProvider';
@@ -60,10 +55,7 @@ import {
   useSaveFavoriteMutation,
   useDeleteFavoriteMutation,
 } from './hooks/usePlayPageMutations';
-import {
-  useDoubanDetailsQuery,
-  useDoubanCommentsQuery,
-} from './hooks/usePlayPageQueries';
+import { useDoubanDetailsQuery } from './hooks/usePlayPageQueries';
 import {
   usePrefetchNextEpisode,
   usePrefetchDoubanData,
@@ -248,18 +240,6 @@ function PlayPageClient() {
   const [showBackToTop, setShowBackToTop] = useState(false);
 
 
-  // 短剧详情状态（用于显示简介等信息）
-  const [shortdramaDetails, setShortdramaDetails] = useState<any>(null);
-  const [loadingShortdramaDetails, setLoadingShortdramaDetails] = useState(false);
-
-  // ACG 动漫磁力搜索状态
-  const [acgTriggerSearch, setAcgTriggerSearch] = useState<boolean>();
-
-  // 演员作品状态
-  const [selectedCelebrityName, setSelectedCelebrityName] = useState<string | null>(null);
-  const [celebrityWorks, setCelebrityWorks] = useState<any[]>([]);
-  const [loadingCelebrityWorks, setLoadingCelebrityWorks] = useState(false);
-
   // SkipController 相关状态
   const [isSkipSettingOpen, setIsSkipSettingOpen] = useState(false);
   const [currentPlayTime, setCurrentPlayTime] = useState(0);
@@ -297,12 +277,6 @@ function PlayPageClient() {
     return true;
   });
   const blockAdEnabledRef = useRef(blockAdEnabled);
-
-  // 自定义去广告代码
-  const [customAdFilterCode, setCustomAdFilterCode] = useState<string>('');
-  const [customAdFilterVersion, setCustomAdFilterVersion] = useState<number>(1);
-  const customAdFilterCodeRef = useRef(customAdFilterCode);
-
 
   // WebSR超分相关状态
   const [webGPUSupported, setWebGPUSupported] = useState<boolean>(false);
@@ -441,33 +415,14 @@ function PlayPageClient() {
     error: movieDetailsError,
   } = useDoubanDetailsQuery(videoDoubanId);
 
-  const {
-    data: movieComments,
-    status: commentsStatus,
-    error: commentsError,
-  } = useDoubanCommentsQuery(videoDoubanId);
-
   // 兼容旧代码的 loading 状态
   const loadingMovieDetails = movieDetailsStatus === 'pending';
-  const loadingComments = commentsStatus === 'pending';
 
   // 当前源和ID
   const [currentSource, setCurrentSource] = useState(
     searchParams.get('source') || ''
   );
   const [currentId, setCurrentId] = useState(searchParams.get('id') || '');
-
-  // 解析 source 参数以获取 embyKey（仅用于 API 调用）
-  const parseSourceForApi = (source: string): { source: string; embyKey?: string } => {
-    if (source.startsWith('emby_')) {
-      const key = source.substring(5);
-      return { source: 'emby', embyKey: key };
-    }
-    return { source };
-  };
-
-  // 短剧ID（用于获取详情显示，不影响源搜索）
-  const [shortdramaId] = useState(searchParams.get('shortdrama_id') || '');
 
   // 搜索所需信息
   const [searchTitle] = useState(searchParams.get('stitle') || '');
@@ -591,7 +546,6 @@ function PlayPageClient() {
   // ✅ 合并所有 ref 同步的 useEffect - 减少不必要的渲染
   useEffect(() => {
     blockAdEnabledRef.current = blockAdEnabled;
-    customAdFilterCodeRef.current = customAdFilterCode;
     externalDanmuEnabledRef.current = externalDanmuEnabled;
     needPreferRef.current = needPrefer;
     currentSourceRef.current = currentSource;
@@ -606,7 +560,6 @@ function PlayPageClient() {
     currentAudioTrackRef.current = currentAudioTrack;
   }, [
     blockAdEnabled,
-    customAdFilterCode,
     externalDanmuEnabled,
     needPrefer,
     currentSource,
@@ -661,61 +614,6 @@ function PlayPageClient() {
     updateClock();
     const interval = setInterval(updateClock, 1000);
     return () => clearInterval(interval);
-  }, []);
-
-  // 获取自定义去广告代码
-  useEffect(() => {
-    const fetchAdFilterCode = async () => {
-      try {
-        // 从缓存读取去广告代码和版本号
-        const cachedCode = localStorage.getItem('customAdFilterCode');
-        const cachedVersion = localStorage.getItem('customAdFilterVersion');
-
-        if (cachedCode && cachedVersion) {
-          setCustomAdFilterCode(cachedCode);
-          setCustomAdFilterVersion(parseInt(cachedVersion));
-          console.log('使用缓存的去广告代码');
-        }
-
-        // 从 window.RUNTIME_CONFIG 获取版本号
-        const version = (window as any).RUNTIME_CONFIG?.CUSTOM_AD_FILTER_VERSION || 0;
-
-        // 如果版本号为 0，说明去广告未设置，清空缓存并跳过
-        if (version === 0) {
-          localStorage.removeItem('customAdFilterCode');
-          localStorage.removeItem('customAdFilterVersion');
-          setCustomAdFilterCode('');
-          setCustomAdFilterVersion(0);
-          return;
-        }
-
-        // 如果缓存版本号与服务器版本号不一致，获取最新代码
-        if (!cachedVersion || parseInt(cachedVersion) !== version) {
-          console.log('检测到去广告代码更新（版本 ' + version + '），获取最新代码');
-
-          // 获取完整代码
-          const fullResponse = await fetch('/api/ad-filter?full=true');
-          if (!fullResponse.ok) {
-            console.warn('获取完整去广告代码失败，使用缓存');
-            return;
-          }
-
-          const { code, version: newVersion } = await fullResponse.json();
-
-          // 更新缓存和状态
-          localStorage.setItem('customAdFilterCode', code || '');
-          localStorage.setItem('customAdFilterVersion', String(newVersion || 0));
-          setCustomAdFilterCode(code || '');
-          setCustomAdFilterVersion(newVersion || 0);
-
-          console.log('去广告代码已更新到版本 ' + newVersion);
-        }
-      } catch (error) {
-        console.error('获取自定义去广告代码失败:', error);
-      }
-    };
-
-    fetchAdFilterCode();
   }, []);
 
   // WebGPU支持检测
@@ -797,35 +695,6 @@ function PlayPageClient() {
       video.style.clipPath = '';
     }
   }, [websrCompareEnabled, websrComparePosition]);
-
-  // 🚀 豆瓣评论由 useDoubanCommentsQuery 自动加载，无需手动 useEffect
-
-  // 加载短剧详情（仅用于显示简介等信息，不影响源搜索）
-  useEffect(() => {
-    const loadShortdramaDetails = async () => {
-      if (!shortdramaId || loadingShortdramaDetails || shortdramaDetails) {
-        return;
-      }
-
-      setLoadingShortdramaDetails(true);
-      try {
-        // 传递 name 参数以支持备用API fallback
-        const dramaTitle = searchParams.get('title') || videoTitleRef.current || '';
-        const titleParam = dramaTitle ? `&name=${encodeURIComponent(dramaTitle)}` : '';
-        const response = await fetch(`/api/shortdrama/detail?id=${shortdramaId}&episode=1${titleParam}`);
-        if (response.ok) {
-          const data = await response.json();
-          setShortdramaDetails(data);
-        }
-      } catch (error) {
-        console.error('Failed to load shortdrama details:', error);
-      } finally {
-        setLoadingShortdramaDetails(false);
-      }
-    };
-
-    loadShortdramaDetails();
-  }, [shortdramaId, loadingShortdramaDetails, shortdramaDetails]);
 
   // 视频播放地址
   const [videoUrl, setVideoUrl] = useState('');
@@ -1167,137 +1036,10 @@ function PlayPageClient() {
     return queryWords.every(word => resultTitle.includes(word));
   };
 
-  // 处理演员点击事件
-  const handleCelebrityClick = async (celebrityName: string) => {
-    // 如果点击的是已选中的演员，则收起
-    if (selectedCelebrityName === celebrityName) {
-      setSelectedCelebrityName(null);
-      setCelebrityWorks([]);
-      return;
-    }
-
-    setSelectedCelebrityName(celebrityName);
-    setLoadingCelebrityWorks(true);
-    setCelebrityWorks([]);
-
-    try {
-      // 检查缓存
-      const cacheKey = `douban-celebrity-${celebrityName}`;
-      const cached = await ClientCache.get(cacheKey);
-
-      if (cached) {
-        console.log(`演员作品缓存命中: ${celebrityName}`);
-        setCelebrityWorks(cached);
-        setLoadingCelebrityWorks(false);
-        return;
-      }
-
-      console.log('搜索演员作品:', celebrityName);
-
-      // 三级 fallback：豆瓣通用搜索 -> 豆瓣API -> TMDB
-      let works: any[] = [];
-      let source = '';
-
-      // 1. 豆瓣通用搜索（主用，数据最全）
-      try {
-        const response = await fetch(`/api/douban/celebrity-works?name=${encodeURIComponent(celebrityName)}&limit=20`);
-        const data = await response.json();
-        if (data.success && data.works && data.works.length > 0) {
-          works = data.works;
-          source = 'douban-search';
-          console.log(`找到 ${works.length} 部 ${celebrityName} 的作品（豆瓣通用搜索）`);
-        }
-      } catch (e) {
-        console.warn('豆瓣通用搜索失败:', e);
-      }
-
-      // 2. 豆瓣 API（备用）
-      if (works.length === 0) {
-        console.log('豆瓣通用搜索无结果，尝试豆瓣API...');
-        try {
-          const apiResponse = await fetch(`/api/douban/celebrity-works?name=${encodeURIComponent(celebrityName)}&limit=20&mode=api`);
-          const apiData = await apiResponse.json();
-          if (apiData.success && apiData.works && apiData.works.length > 0) {
-            works = apiData.works;
-            source = 'douban-api';
-            console.log(`找到 ${works.length} 部 ${celebrityName} 的作品（豆瓣API）`);
-          }
-        } catch (e) {
-          console.warn('豆瓣API搜索失败:', e);
-        }
-      }
-
-      // 3. TMDB（最后 fallback）
-      if (works.length === 0) {
-        console.log('豆瓣无结果，尝试TMDB...');
-        try {
-          const tmdbResponse = await fetch(`/api/tmdb/actor?actor=${encodeURIComponent(celebrityName)}&type=movie&limit=20`);
-          const tmdbResult = await tmdbResponse.json();
-          if (tmdbResult.code === 200 && tmdbResult.list && tmdbResult.list.length > 0) {
-            works = tmdbResult.list.map((work: any) => ({
-              ...work,
-              source: 'tmdb'
-            }));
-            source = 'tmdb';
-            console.log(`找到 ${works.length} 部 ${celebrityName} 的作品（TMDB）`);
-          }
-        } catch (e) {
-          console.warn('TMDB搜索失败:', e);
-        }
-      }
-
-      if (works.length > 0) {
-        await ClientCache.set(cacheKey, works, 2 * 60 * 60);
-        setCelebrityWorks(works);
-        console.log(`演员作品已缓存: ${celebrityName} (${source})`);
-      } else {
-        console.log('所有源均未找到相关作品');
-        setCelebrityWorks([]);
-      }
-    } catch (error) {
-      console.error('获取演员作品出错:', error);
-      setCelebrityWorks([]);
-    } finally {
-      setLoadingCelebrityWorks(false);
-    }
-  };
-
-  // 获取源权重映射
-  const fetchSourceWeights = async (): Promise<Record<string, number>> => {
-    try {
-      const response = await fetch('/api/source-weights');
-      if (!response.ok) {
-        console.warn('获取源权重失败，使用默认权重');
-        return {};
-      }
-      const data = await response.json();
-      return data.weights || {};
-    } catch (error) {
-      console.warn('获取源权重失败:', error);
-      return {};
-    }
-  };
-
-  // 按权重排序源（权重高的在前）
-  const sortSourcesByWeight = (sources: SearchResult[], weights: Record<string, number>): SearchResult[] => {
-    return [...sources].sort((a, b) => {
-      const weightA = weights[a.source] ?? 50;
-      const weightB = weights[b.source] ?? 50;
-      return weightB - weightA; // 降序排列，权重高的在前
-    });
-  };
-
-  // 设置可用源列表（先按权重排序）
+  // 设置可用源列表
   const setAvailableSourcesWithWeight = async (sources: SearchResult[]): Promise<SearchResult[]> => {
-    if (sources.length <= 1) {
-      setAvailableSources(sources);
-      return sources;
-    }
-    const weights = await fetchSourceWeights();
-    const sortedSources = sortSourcesByWeight(sources, weights);
-    console.log('按权重排序可用源:', sortedSources.map(s => `${s.source_name}(${weights[s.source] ?? 50})`).slice(0, 5), '...');
-    setAvailableSources(sortedSources);
-    return sortedSources;
+    setAvailableSources(sources);
+    return sources;
   };
 
   // 播放源优选函数（针对旧iPad做极端保守优化）
@@ -1305,11 +1047,6 @@ function PlayPageClient() {
     sources: SearchResult[]
   ): Promise<SearchResult> => {
     if (sources.length === 1) return sources[0];
-
-    // 🎯 获取源权重并按权重排序
-    const weights = await fetchSourceWeights();
-    const weightedSources = sortSourcesByWeight(sources, weights);
-    console.log('按权重排序后的源:', weightedSources.map(s => `${s.source_name}(${weights[s.source] ?? 50})`));
 
     // 使用全局统一的设备检测结果
     const _isIPad = /iPad/i.test(userAgent) || (userAgent.includes('Macintosh') && typeof navigator !== 'undefined' && navigator.maxTouchPoints >= 1);
@@ -1321,21 +1058,12 @@ function PlayPageClient() {
     if (isIOS13) {
       console.log('检测到iPad/iOS13+设备，使用无测速优选策略避免崩溃');
 
-      // 直接返回权重最高的源（已按权重排序）
-      // 同时保留原来的源名称优先级作为备用排序
+      // 按源名称优先级排序
       const sourcePreference = [
         'ok', 'niuhu', 'ying', 'wasu', 'mgtv', 'iqiyi', 'youku', 'qq'
       ];
 
-      const sortedSources = weightedSources.sort((a, b) => {
-        // 首先按权重排序（已经排好了）
-        const weightA = weights[a.source] ?? 50;
-        const weightB = weights[b.source] ?? 50;
-        if (weightA !== weightB) {
-          return weightB - weightA;
-        }
-
-        // 权重相同时，按源名称优先级排序
+      const sortedSources = [...sources].sort((a, b) => {
         const aIndex = sourcePreference.findIndex(name =>
           a.source_name?.toLowerCase().includes(name)
         );
@@ -1359,22 +1087,22 @@ function PlayPageClient() {
     // 移动设备使用轻量级测速（仅ping，不创建HLS）
     if (isMobile) {
       console.log('移动设备使用轻量级优选');
-      return await lightweightPreference(weightedSources, weights);
+      return await lightweightPreference(sources);
     }
 
     // 桌面设备使用原来的测速方法（控制并发）
-    return await fullSpeedTest(weightedSources, weights);
+    return await fullSpeedTest(sources);
   };
 
   // 轻量级优选：仅测试连通性，不创建video和HLS
-  const lightweightPreference = async (sources: SearchResult[], weights: Record<string, number> = {}): Promise<SearchResult> => {
+  const lightweightPreference = async (sources: SearchResult[]): Promise<SearchResult> => {
     console.log('开始轻量级测速，仅测试连通性');
 
     const results = await Promise.all(
       sources.map(async (source) => {
         try {
           if (!source.episodes || source.episodes.length === 0) {
-            return { source, pingTime: 9999, available: false, weight: weights[source.source] ?? 50 };
+            return { source, pingTime: 9999, available: false };
           }
 
           const episodeUrl = source.episodes.length > 1
@@ -1394,26 +1122,18 @@ function PlayPageClient() {
             source,
             pingTime: Math.round(pingTime),
             available: true,
-            weight: weights[source.source] ?? 50
           };
         } catch (error) {
           console.warn(`轻量级测速失败: ${source.source_name}`, error);
-          return { source, pingTime: 9999, available: false, weight: weights[source.source] ?? 50 };
+          return { source, pingTime: 9999, available: false };
         }
       })
     );
 
-    // 按权重分组，在同权重组内按ping时间排序
+    // 按 ping 时间升序
     const sortedResults = results
       .filter(r => r.available)
-      .sort((a, b) => {
-        // 首先按权重降序
-        if (a.weight !== b.weight) {
-          return b.weight - a.weight;
-        }
-        // 同权重按ping时间升序
-        return a.pingTime - b.pingTime;
-      });
+      .sort((a, b) => a.pingTime - b.pingTime);
 
     if (sortedResults.length === 0) {
       console.warn('所有源都不可用，返回第一个');
@@ -1428,20 +1148,20 @@ function PlayPageClient() {
   };
 
   // 完整测速（桌面设备）
-  const fullSpeedTest = async (sources: SearchResult[], weights: Record<string, number> = {}): Promise<SearchResult> => {
+  const fullSpeedTest = async (sources: SearchResult[]): Promise<SearchResult> => {
     // 桌面设备使用小批量并发，避免创建过多实例（降低并发数提高稳定性）
     const concurrency = 2;
     // 限制最大测试数量为20个源（平衡速度和覆盖率）
     const maxTestCount = 20;
-    const topPriorityCount = 5; // 前5个优先级最高的源（已按权重排序）
+    const topPriorityCount = 5; // 前5个优先测试的源
 
-    // 🎯 混合策略：前5个（高权重）+ 随机15个
+    // 混合策略：前5个 + 随机15个
     let sourcesToTest: SearchResult[];
     if (sources.length <= maxTestCount) {
       // 如果源总数不超过20个，全部测试
       sourcesToTest = sources;
     } else {
-      // 保留前5个（已按权重排序，权重最高的在前）
+      // 保留前5个（顺序靠前的）
       const prioritySources = sources.slice(0, topPriorityCount);
 
       // 从剩余源中随机选择15个
@@ -1452,7 +1172,7 @@ function PlayPageClient() {
       sourcesToTest = [...prioritySources, ...randomSources];
     }
 
-    console.log(`开始测速: 共${sources.length}个源，将测试前${topPriorityCount}个高权重源 + 随机${sourcesToTest.length - Math.min(topPriorityCount, sources.length)}个 = ${sourcesToTest.length}个`);
+    console.log(`开始测速: 共${sources.length}个源，将测试前${topPriorityCount}个优先源 + 随机${sourcesToTest.length - Math.min(topPriorityCount, sources.length)}个 = ${sourcesToTest.length}个`);
 
     const allResults: Array<{
       source: SearchResult;
@@ -1610,7 +1330,7 @@ function PlayPageClient() {
     const minPing = validPings.length > 0 ? Math.min(...validPings) : 50;
     const maxPing = validPings.length > 0 ? Math.max(...validPings) : 1000;
 
-    // 计算每个结果的评分（结合测速结果和权重）
+    // 计算每个结果的评分
     const resultsWithScore = successfulResults.map((result) => {
       const testScore = calculateSourceScore(
         result.testResult,
@@ -1618,27 +1338,21 @@ function PlayPageClient() {
         minPing,
         maxPing
       );
-      const weight = weights[result.source.source] ?? 50;
-      // 权重加成：权重每增加10分，总分增加5%
-      // 例如：权重100的源比权重50的源，总分高出25%
-      const weightBonus = 1 + (weight - 50) * 0.005;
-      const finalScore = testScore * weightBonus;
       return {
         ...result,
-        score: finalScore,
+        score: testScore,
         testScore,
-        weight,
       };
     });
 
     // 按综合评分排序，选择最佳播放源
     resultsWithScore.sort((a, b) => b.score - a.score);
 
-    console.log('播放源评分排序结果（含权重加成）:');
+    console.log('播放源评分排序结果:');
     resultsWithScore.forEach((result, index) => {
       console.log(
         `${index + 1}. ${result.source.source_name
-        } - 总分: ${result.score.toFixed(2)} (测速分: ${result.testScore.toFixed(2)}, 权重: ${result.weight}) [${result.testResult.quality}, ${result.testResult.loadSpeed
+        } - 总分: ${result.score.toFixed(2)} (测速分: ${result.testScore.toFixed(2)}) [${result.testResult.quality}, ${result.testResult.loadSpeed
         }, ${result.testResult.pingTime}ms]`
       );
     });
@@ -1805,66 +1519,9 @@ function PlayPageClient() {
       }
     };
 
-    // 对于剧集，需要动态获取当前集的音轨
-    const isSeriesWithEpisodes = detail.episodes && detail.episodes.length > 1;
-
-    if (isSeriesWithEpisodes) {
-      // 剧集：从当前播放的 episode URL 中提取 itemId，然后动态获取音轨
-      const currentEpisodeUrl = detail.episodes[currentEpisodeIndex];
-      if (!currentEpisodeUrl) {
-        resetAudioTrackState();
-        return;
-      }
-
-      // 从 URL 中提取 itemId (格式: /Videos/{itemId}/stream?...)
-      const itemIdMatch = currentEpisodeUrl.match(/\/Videos\/([^\/]+)\//);
-      if (!itemIdMatch) {
-        console.warn('🎵 无法从 episode URL 提取 itemId:', currentEpisodeUrl);
-        resetAudioTrackState();
-        return;
-      }
-
-      const episodeItemId = itemIdMatch[1];
-      const embyKey = detail.source.startsWith('emby_') ? detail.source.substring(5) : undefined;
-
-      console.log('🎵 剧集模式：动态获取音轨', { episodeItemId, embyKey, currentEpisodeIndex });
-
-      // 动态获取当前集的音轨
-      const fetchEpisodeAudioStreams = async () => {
-        try {
-          const embyKeyParam = embyKey ? `&embyKey=${embyKey}` : '';
-          const response = await fetch(`/api/emby/audio-streams?itemId=${episodeItemId}${embyKeyParam}`);
-
-          if (!response.ok) {
-            console.error('🎵 获取剧集音轨失败:', response.status);
-            resetAudioTrackState();
-            return;
-          }
-
-          const data = await response.json();
-          const rawTracks = data.audioStreams || [];
-          console.log('🎵 剧集音轨数据:', rawTracks);
-
-          if (rawTracks.length < 2) {
-            console.log('🎵 音轨数量不足2条，不显示音轨按钮');
-            resetAudioTrackState();
-            return;
-          }
-
-          processAudioTracks(rawTracks);
-        } catch (error) {
-          console.error('🎵 获取剧集音轨异常:', error);
-          resetAudioTrackState();
-        }
-      };
-
-      fetchEpisodeAudioStreams();
-      return;
-    }
-
-    // 电影：直接使用 detail 中的音轨数据
+    // 直接使用 detail 中的音轨数据
     const rawTracks = (detail as any).private_audio_streams || [];
-    console.log('🎵 电影音轨数据:', rawTracks);
+    console.log('🎵 音轨数据:', rawTracks);
 
     if (rawTracks.length < 2) {
       console.log('🎵 音轨数量不足2条，不显示音轨按钮');
@@ -1983,40 +1640,8 @@ function PlayPageClient() {
 
     const episodeData = detailData.episodes[episodeIndex];
 
-    // 检查是否为短剧格式
-    if (episodeData && episodeData.startsWith('shortdrama:')) {
-      try {
-        const [, videoId, episode] = episodeData.split(':');
-        // 添加剧名参数以支持备用API fallback
-        const nameParam = detailData.drama_name ? `&name=${encodeURIComponent(detailData.drama_name)}` : '';
-        const response = await fetch(
-          `/api/shortdrama/parse?id=${videoId}&episode=${episode}${nameParam}`
-        );
-
-        if (response.ok) {
-          const result = await response.json();
-          const newUrl = applyVideoPlayProxy(result.url || '');
-          if (newUrl !== videoUrl) {
-            setVideoUrl(newUrl);
-          }
-        } else {
-          // 读取API返回的错误信息
-          try {
-            const errorData = await response.json();
-            setError(errorData.error || '短剧解析失败');
-          } catch {
-            setError('短剧解析失败');
-          }
-          setVideoUrl('');
-        }
-      } catch (err) {
-        console.error('短剧URL解析失败:', err);
-        setError('播放失败，请稍后再试');
-        setVideoUrl('');
-      }
-    } else {
-      // 普通视频格式
-      let newUrl = episodeData || '';
+    // 普通视频格式
+    let newUrl = episodeData || '';
 
       // ✅ 关键修复：对于Emby源，如果有偏好音轨，添加AudioStreamIndex参数
       const isEmbySource = detailData.source === 'emby' || detailData.source?.startsWith('emby_');
@@ -2030,9 +1655,8 @@ function PlayPageClient() {
         newUrl = applyVideoPlayProxy(newUrl);
       }
 
-      if (newUrl !== videoUrl) {
-        setVideoUrl(newUrl);
-      }
+    if (newUrl !== videoUrl) {
+      setVideoUrl(newUrl);
     }
   };
 
@@ -2471,33 +2095,6 @@ function PlayPageClient() {
   function filterAdsFromM3U8(m3u8Content: string): string {
     if (!m3u8Content) return '';
 
-    // 如果有自定义去广告代码，优先使用
-    const customCode = customAdFilterCodeRef.current;
-    if (customCode && customCode.trim()) {
-      try {
-        // 移除 TypeScript 类型注解,转换为纯 JavaScript
-        const jsCode = customCode
-          .replace(/(\w+)\s*:\s*(string|number|boolean|any|void|never|unknown|object)\s*([,)])/g, '$1$3')
-          .replace(/\)\s*:\s*(string|number|boolean|any|void|never|unknown|object)\s*\{/g, ') {')
-          .replace(/(const|let|var)\s+(\w+)\s*:\s*(string|number|boolean|any|void|never|unknown|object)\s*=/g, '$1 $2 =');
-
-        // 创建并执行自定义函数
-        // eslint-disable-next-line no-new-func
-        const customFunction = new Function('type', 'm3u8Content',
-          jsCode + '\nreturn filterAdsFromM3U8(type, m3u8Content);'
-        );
-        const result = customFunction(currentSourceRef.current, m3u8Content);
-        console.log('✅ 使用自定义去广告代码');
-        return result;
-      } catch (err) {
-        console.error('执行自定义去广告代码失败,降级使用默认规则:', err);
-        // 继续使用默认规则
-      }
-    }
-
-    // 默认去广告规则
-    if (!m3u8Content) return '';
-
     // 广告关键字列表
     const adKeywords = [
       'sponsor',
@@ -2698,38 +2295,17 @@ function PlayPageClient() {
       title?: string
     ): Promise<SearchResult[]> => {
       try {
-        let detailResponse;
-
-        // 判断是否为短剧源
-        if (source === 'shortdrama') {
-          // 传递 title 参数以支持备用API fallback
-          // 优先使用 URL 参数的 title，因为 videoTitleRef 可能还未初始化
-          const dramaTitle = searchParams.get('title') || videoTitleRef.current || '';
-          const titleParam = dramaTitle ? `&name=${encodeURIComponent(dramaTitle)}` : '';
-          detailResponse = await fetch(
-            `/api/shortdrama/detail?id=${id}&episode=1${titleParam}`
-          );
-        } else {
-          // 所有其他源（包括 Emby）统一使用 /api/detail
-          // 添加 title 参数用于搜索匹配
-          const titleParam = title ? `&title=${encodeURIComponent(title)}` : '';
-          detailResponse = await fetch(
-            `/api/detail?source=${source}&id=${id}${titleParam}`
-          );
-        }
+        // 所有源统一使用 /api/detail，添加 title 参数用于搜索匹配
+        const titleParam = title ? `&title=${encodeURIComponent(title)}` : '';
+        const detailResponse = await fetch(
+          `/api/detail?source=${source}&id=${id}${titleParam}`
+        );
 
         if (!detailResponse.ok) {
           throw new Error('获取视频详情失败');
         }
 
         const detailData = (await detailResponse.json()) as SearchResult;
-
-        // 对于短剧源，检查 title 和 poster 是否有效
-        if (source === 'shortdrama') {
-          if (!detailData.title || !detailData.poster) {
-            throw new Error('短剧源数据不完整（缺少标题或海报）');
-          }
-        }
 
         // 注意：不检查episodes是否为空，因为有些源可能需要后续处理
         // 即使episodes为空，也返回数据，让调用方决定如何处理
@@ -3248,24 +2824,7 @@ function PlayPageClient() {
         return;
       }
 
-      // 如果是 emby 源且 episodes 为空，需要调用 detail 接口获取完整信息
-      let detailToUse = newDetail;
-      if ((newDetail.source === 'emby' || newDetail.source.startsWith('emby_')) && (!newDetail.episodes || newDetail.episodes.length === 0)) {
-        console.log('[Play] Emby source has no episodes after switch, fetching detail...');
-        try {
-          const { source: apiSource, embyKey } = parseSourceForApi(newSource);
-          const embyKeyParam = embyKey ? `&embyKey=${embyKey}` : '';
-          const detailResponse = await fetch(`/api/emby/detail?id=${newId}${embyKeyParam}`);
-          if (detailResponse.ok) {
-            const detailSources = (await detailResponse.json()) as SearchResult[];
-            if (detailSources.length > 0) {
-              detailToUse = detailSources[0];
-            }
-          }
-        } catch (err) {
-          console.error('[Play] Failed to fetch Emby detail:', err);
-        }
-      }
+      const detailToUse = newDetail;
 
       // 🔥 换源时保持当前集数不变（除非新源集数不够）
       let targetIndex = currentEpisodeIndex;
@@ -3700,11 +3259,6 @@ function PlayPageClient() {
       const bangumiKey = `bangumi+${videoDoubanId}`;
       if (favorites[bangumiKey]) return bangumiKey;
     }
-    if (shortdramaId) {
-      const sdKey = `shortdrama+${shortdramaId}`;
-      if (favorites[sdKey]) return sdKey;
-    }
-
     // 3. 按 title 匹配：同一部片在不同源有不同 source+id，用标题兜底
     const title = videoTitleRef.current;
     if (title) {
@@ -3714,7 +3268,7 @@ function PlayPageClient() {
     }
 
     return null;
-  }, [currentSource, currentId, videoDoubanId, shortdramaId]);
+  }, [currentSource, currentId, videoDoubanId]);
 
   // 每当 source 或 id 变化时检查收藏状态（支持豆瓣/Bangumi等虚拟源）
   useEffect(() => {
@@ -3730,7 +3284,7 @@ function PlayPageClient() {
         console.error('检查收藏状态失败:', err);
       }
     })();
-  }, [currentSource, currentId, videoDoubanId, shortdramaId, findMatchedFavoriteKey]);
+  }, [currentSource, currentId, videoDoubanId, findMatchedFavoriteKey]);
 
   // 监听收藏数据更新事件（支持豆瓣/Bangumi等虚拟源）
   useEffect(() => {
@@ -3746,7 +3300,7 @@ function PlayPageClient() {
     );
 
     return unsubscribe;
-  }, [currentSource, currentId, videoDoubanId, shortdramaId, findMatchedFavoriteKey]);
+  }, [currentSource, currentId, videoDoubanId, findMatchedFavoriteKey]);
 
   // 自动更新收藏的集数和片源信息（支持豆瓣/Bangumi/短剧等虚拟源）
   useEffect(() => {
@@ -6001,11 +5555,8 @@ function PlayPageClient() {
                 currentId={currentId}
                 videoTitle={searchTitle || videoTitle}
                 availableSources={availableSources.filter(source => {
-                  // 必须有集数数据（所有源包括短剧源都必须满足）
+                  // 必须有集数数据
                   if (!source.episodes || source.episodes.length < 1) return false;
-
-                  // 短剧源不受集数差异限制（但必须有集数数据）
-                  if (source.source === 'shortdrama') return true;
 
                   // 如果当前有 detail，只显示集数相近的源（允许 ±30% 的差异）
                   if (detail && detail.episodes && detail.episodes.length > 0) {
@@ -6045,23 +5596,8 @@ function PlayPageClient() {
           onToggleFavorite={handleToggleFavorite}
           detail={detail}
           movieDetails={movieDetails}
-          bangumiDetails={null}
-          shortdramaDetails={shortdramaDetails}
-          movieComments={movieComments}
-          commentsError={commentsError?.message || null}
           loadingMovieDetails={loadingMovieDetails}
-          loadingBangumiDetails={false}
-          loadingComments={loadingComments}
-          loadingCelebrityWorks={loadingCelebrityWorks}
-          selectedCelebrityName={selectedCelebrityName}
-          celebrityWorks={celebrityWorks}
-          onCelebrityClick={handleCelebrityClick}
-          onClearCelebrity={() => {
-            setSelectedCelebrityName(null);
-            setCelebrityWorks([]);
-          }}
           videoDoubanId={videoDoubanId}
-          currentSource={currentSource}
         />
       </div>
 

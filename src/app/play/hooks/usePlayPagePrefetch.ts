@@ -101,15 +101,6 @@ export function usePrefetchDoubanData({
       staleTime: 30 * 60 * 1000, // 30 minutes - external API data
     });
 
-    // Prefetch Douban comments
-    queryClient.prefetchQuery({
-      queryKey: ['doubanComments', videoDoubanId],
-      queryFn: async () => {
-        const { getDoubanComments } = await import('@/lib/douban.client');
-        return getDoubanComments({ id: videoDoubanId });
-      },
-      staleTime: 30 * 60 * 1000, // 30 minutes - external API data
-    });
   }, [videoDoubanId, enabled, queryClient]);
 
   // Reset prefetch flag when videoDoubanId changes
