@@ -46,6 +46,7 @@ import {
   subscribeToDataUpdates,
 } from '@/lib/db.client';
 import { getDoubanDetails } from '@/lib/douban.client';
+import { streamSearchResults } from '@/lib/search-stream';
 import { SearchResult } from '@/lib/types';
 import { applyVideoPlayProxy, getVideoResolutionFromM3u8, processImageUrl, stripVideoPlayProxy, VideoSourceTestResult } from '@/lib/utils';
 import { useWatchRoomContextSafe } from '@/components/WatchRoomProvider';
@@ -750,6 +751,7 @@ function PlayPageClient() {
   // 播放进度保存相关
   const saveIntervalRef = useRef<NodeJS.Timeout | null>(null);
   const lastSaveTimeRef = useRef<number>(0);
+  const saveCurrentPlayProgressRef = useRef<() => Promise<void>>(async () => {});
 
   // 🚀 连续切换源防抖和资源管理
   const episodeSwitchTimeoutRef = useRef<NodeJS.Timeout | null>(null);
@@ -2289,6 +2291,8 @@ function PlayPageClient() {
 
   // 进入页面时直接获取全部源信息
   useEffect(() => {
+    const streamAbortController = new AbortController();
+
     const fetchSourceDetail = async (
       source: string,
       id: string,
@@ -2515,6 +2519,117 @@ function PlayPageClient() {
       }
     };
 
+    const startStreamingSources = (
+      query: string
+    ): {
+      firstMatch: Promise<SearchResult | null>;
+      finalSources: Promise<SearchResult[]>;
+    } => {
+      let resolveFirst: (result: SearchResult | null) => void = () => {};
+      let firstResolved = false;
+      const firstMatch = new Promise<SearchResult | null>((resolve) => {
+        resolveFirst = resolve;
+      });
+
+      const resolveFirstOnce = (result: SearchResult | null) => {
+        if (firstResolved) return;
+        firstResolved = true;
+        resolveFirst(result);
+      };
+
+      const finalSources = (async (): Promise<SearchResult[]> => {
+        const variants = generateSearchVariants(query.trim());
+        const queryTitle = videoTitleRef.current.replaceAll(' ', '').toLowerCase();
+
+        const matchYearAndType = (result: SearchResult) => {
+          const yearMatch = matchesRequestedYear(
+            result.year || '',
+            videoYearRef.current
+          );
+          const typeMatch = searchType
+            ? (searchType === 'tv' && result.episodes.length > 1) ||
+              (searchType === 'movie' && result.episodes.length === 1)
+            : true;
+          return yearMatch && typeMatch;
+        };
+
+        const isStrongMatch = (result: SearchResult) => {
+          if (videoDoubanIdRef.current > 0 && result.douban_id) {
+            return result.douban_id === videoDoubanIdRef.current;
+          }
+          const resultTitle = result.title.replaceAll(' ', '').toLowerCase();
+          const exactTitle = resultTitle === queryTitle ||
+            resultTitle.replace(/\d+|[：:]/g, '') === queryTitle.replace(/\d+|[：:]/g, '');
+          return exactTitle && matchYearAndType(result);
+        };
+
+        const isLooseMatch = (result: SearchResult) => {
+          if (videoDoubanIdRef.current > 0 && result.douban_id) {
+            return result.douban_id === videoDoubanIdRef.current;
+          }
+          const resultTitle = result.title.replaceAll(' ', '').toLowerCase();
+          const titleMatch = resultTitle.includes(queryTitle) ||
+            queryTitle.includes(resultTitle) ||
+            (queryTitle.length > 4 && checkAllKeywordsMatch(queryTitle, resultTitle));
+          return titleMatch && matchYearAndType(result);
+        };
+
+        for (const variant of variants) {
+          const exactMatches = new Map<string, SearchResult>();
+          const looseMatches = new Map<string, SearchResult>();
+
+          try {
+            for await (const event of streamSearchResults(variant, {
+              signal: streamAbortController.signal,
+            })) {
+              if (event.type === 'source_result') {
+                for (const result of event.results) {
+                  const key = `${result.source}-${result.id}`;
+                  if (isStrongMatch(result)) {
+                    exactMatches.set(key, result);
+                  } else if (isLooseMatch(result)) {
+                    looseMatches.set(key, result);
+                  }
+                }
+
+                const current = exactMatches.size > 0
+                  ? Array.from(exactMatches.values())
+                  : Array.from(looseMatches.values());
+
+                if (exactMatches.size > 0) {
+                  resolveFirstOnce(current[0]);
+                }
+                if (current.length > 0) {
+                  setAvailableSources(current);
+                }
+              }
+
+              if (event.type === 'complete') break;
+            }
+          } catch (err) {
+            const errorName = (err as { name?: string } | null)?.name;
+            if (errorName !== 'AbortError') {
+              console.warn(`流式搜索失败 ${variant}:`, err);
+            }
+          }
+
+          const matched = exactMatches.size > 0
+            ? Array.from(exactMatches.values())
+            : Array.from(looseMatches.values());
+
+          if (matched.length > 0) {
+            resolveFirstOnce(null);
+            return matched;
+          }
+        }
+
+        resolveFirstOnce(null);
+        return [];
+      })();
+
+      return { firstMatch, finalSources };
+    };
+
     const initAll = async () => {
       if (!currentSource && !currentId && !videoTitle && !searchTitle) {
         setError('缺少必要参数');
@@ -2571,6 +2686,30 @@ function PlayPageClient() {
           console.error('异步获取其他源失败:', err);
           setBackgroundSourcesLoading(false);
         });
+      } else if (!optimizationEnabled) {
+        // 标题直达：流式搜索，命中首个确定匹配后立即开始播放
+        setSourceSearchLoading(true);
+        const { firstMatch, finalSources } = startStreamingSources(searchTitle || videoTitle);
+        const first = await firstMatch;
+        setSourceSearchLoading(false);
+
+        if (first) {
+          detailData = first;
+          setAvailableSources([first]);
+          // 其余来源继续在后台补齐，不阻塞播放
+          finalSources
+            .then((allSources) => {
+              if (allSources.length > 0) setAvailableSources(allSources);
+            })
+            .catch((err) => console.warn('补齐播放源失败:', err));
+        } else {
+          sourcesInfo = await finalSources;
+          if (sourcesInfo.length === 0) {
+            // 兼容关键词匹配等特殊场景，回退到完整搜索
+            setSourceSearchLoading(true);
+            sourcesInfo = await fetchSourcesData(searchTitle || videoTitle);
+          }
+        }
       } else {
         // 没有source和id，正常搜索流程
         sourcesInfo = await fetchSourcesData(searchTitle || videoTitle);
@@ -2686,6 +2825,7 @@ function PlayPageClient() {
     };
 
     initAll();
+    return () => streamAbortController.abort();
   }, [reloadTrigger]); // 添加 reloadTrigger 作为依赖，当它变化时重新执行 initAll
 
   // 播放记录处理
@@ -3198,6 +3338,8 @@ function PlayPageClient() {
       console.error('保存播放进度失败:', err);
     }
   };
+
+  saveCurrentPlayProgressRef.current = saveCurrentPlayProgress;
 
   useEffect(() => {
     // 页面即将卸载时保存播放进度和清理资源
@@ -5235,7 +5377,8 @@ function PlayPageClient() {
         const remainingTime = duration - currentTime;
         const isNearEnd = duration > 0 && remainingTime < 180; // 最后3分钟
 
-        if (saveNow - lastSaveTimeRef.current > interval && !isNearEnd) {
+        // 至少播放 1 秒再保存，避免首帧 timeupdate 触发空保存后把计时器重置
+        if (currentTime >= 1 && duration > 0 && saveNow - lastSaveTimeRef.current > interval && !isNearEnd) {
           saveCurrentPlayProgress();
           lastSaveTimeRef.current = saveNow;
         }
@@ -5303,6 +5446,9 @@ function PlayPageClient() {
   // 当组件卸载时清理定时器、Wake Lock 和播放器资源
   useEffect(() => {
     return () => {
+      // 离开页面（包括站内路由切换）时保存当前播放进度
+      void saveCurrentPlayProgressRef.current();
+
       // 清理定时器
       if (saveIntervalRef.current) {
         clearInterval(saveIntervalRef.current);

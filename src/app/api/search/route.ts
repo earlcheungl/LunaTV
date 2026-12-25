@@ -85,11 +85,11 @@ export async function GET(request: NextRequest) {
   // 限制同时请求的源数量，避免低性能服务器瞬间发起过多外部请求
   const searchConcurrency = parsePositiveInt(
     process.env.SEARCH_CONCURRENCY,
-    4
+    8
   );
   const sourceTimeoutMs = parsePositiveInt(
     process.env.SEARCH_SOURCE_TIMEOUT_MS,
-    15000
+    10000
   );
 
   try {

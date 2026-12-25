@@ -37,11 +37,11 @@ export async function GET(request: NextRequest) {
   // 限制同时搜索的源数量，降低低性能服务器的 CPU / 内存 / 出站连接峰值
   const searchConcurrency = parsePositiveInt(
     process.env.SEARCH_CONCURRENCY,
-    4
+    8
   );
   const sourceTimeoutMs = parsePositiveInt(
     process.env.SEARCH_SOURCE_TIMEOUT_MS,
-    15000
+    10000
   );
 
   // 共享状态
