@@ -2675,17 +2675,9 @@ function PlayPageClient() {
                   plugin.show();
                 }
               }
-
-              if (artPlayerRef.current) {
-                artPlayerRef.current.notice.show = `已加载 ${result.count} 条弹幕`;
-              }
             } else {
               console.log('📭 集数变化后没有弹幕数据可加载');
               plugin.load(); // 不传参数，确保清空弹幕
-
-              if (artPlayerRef.current) {
-                artPlayerRef.current.notice.show = '暂无弹幕数据';
-              }
             }
           }
         } catch (error) {
@@ -5247,14 +5239,7 @@ function PlayPageClient() {
             if (artPlayerRef.current?.plugins?.artplayerPluginDanmuku) {
               const danmuPlugin = artPlayerRef.current.plugins.artplayerPluginDanmuku;
               danmuPlugin.load(); // 清空已有弹幕
-              if (result.count > 0) {
-                console.log('向播放器插件加载弹幕数据:', result.count, '条');
-                danmuPlugin.load(result.data);
-                artPlayerRef.current.notice.show = `已加载 ${result.count} 条弹幕`;
-              } else {
-                console.log('没有弹幕数据可加载');
-                artPlayerRef.current.notice.show = '暂无弹幕数据';
-              }
+              danmuPlugin.load(result.data);
             } else {
               console.error('弹幕插件未找到');
             }
@@ -6191,11 +6176,6 @@ function PlayPageClient() {
                   const danmuPlugin = artPlayerRef.current.plugins.artplayerPluginDanmuku;
                   danmuPlugin.load(); // 清空已有弹幕
                   danmuPlugin.load(result.data);
-                  if (result.count > 0) {
-                    artPlayerRef.current.notice.show = `已加载 ${result.count} 条弹幕`;
-                  } else {
-                    artPlayerRef.current.notice.show = '暂无弹幕数据';
-                  }
                 }
                 return result.count;
               }}
@@ -6216,9 +6196,6 @@ function PlayPageClient() {
                   const danmuPlugin = artPlayerRef.current.plugins.artplayerPluginDanmuku;
                   danmuPlugin.load(); // 清空已有弹幕
                   danmuPlugin.load(result.data);
-                  artPlayerRef.current.notice.show = result.count > 0
-                    ? `已恢复自动匹配，加载 ${result.count} 条弹幕`
-                    : '已恢复自动匹配，暂无弹幕';
                 }
               }}
             />
@@ -6252,9 +6229,6 @@ function PlayPageClient() {
             const danmuPlugin = artPlayerRef.current.plugins.artplayerPluginDanmuku;
             danmuPlugin.load(); // 清空已有弹幕
             danmuPlugin.load(result.data);
-            artPlayerRef.current.notice.show = result.count > 0
-              ? `已手动匹配: ${selection.animeTitle} · ${selection.episodeTitle} (${result.count} 条)`
-              : `已手动匹配，但该集暂无弹幕`;
           }
         }}
       />

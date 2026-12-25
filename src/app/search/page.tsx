@@ -1,7 +1,7 @@
 /* eslint-disable react-hooks/exhaustive-deps, @typescript-eslint/no-explicit-any,@typescript-eslint/no-non-null-assertion,no-empty */
 'use client';
 
-import { ChevronUp, Grid2x2, List, Play, Search, X } from 'lucide-react';
+import { ChevronUp, Play, Search, X } from 'lucide-react';
 import dynamic from 'next/dynamic';
 import { useRouter, useSearchParams } from 'next/navigation';
 import React, { Suspense, useEffect, useMemo, useRef, useState } from 'react';
@@ -143,7 +143,6 @@ import PageLayout from '@/components/PageLayout';
 import SearchResultFilter, { SearchFilterCategory } from '@/components/SearchResultFilter';
 import SearchSuggestions from '@/components/SearchSuggestions';
 import VideoCard, { VideoCardHandle } from '@/components/VideoCard';
-import VirtualGrid from '@/components/VirtualGrid';
 import NetDiskSearchResults from '@/components/NetDiskSearchResults';
 import YouTubeVideoCard from '@/components/YouTubeVideoCard';
 import BilibiliVideoCard from '@/components/BilibiliVideoCard';
@@ -383,14 +382,6 @@ function SearchPageClient() {
   const [showResults, setShowResults] = useState(false);
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [useFluidSearch, setUseFluidSearch] = useState(true);
-  // 虚拟化开关状态
-  const [useVirtualization, setUseVirtualization] = useState(() => {
-    if (typeof window !== 'undefined') {
-      const saved = localStorage.getItem('useVirtualization');
-      return saved !== null ? JSON.parse(saved) : true; // 默认启用
-    }
-    return true;
-  });
   // 精确搜索开关
   const [exactSearch, setExactSearch] = useState(true);
 
@@ -571,15 +562,6 @@ function SearchPageClient() {
   });
   const [expandedSourceTags, setExpandedSourceTags] = useState<Record<string, boolean>>({});
   const [previewImage, setPreviewImage] = useState<{ url: string; alt: string } | null>(null);
-
-  // 保存虚拟化设置
-  const toggleVirtualization = () => {
-    const newValue = !useVirtualization;
-    setUseVirtualization(newValue);
-    if (typeof window !== 'undefined') {
-      localStorage.setItem('useVirtualization', JSON.stringify(newValue));
-    }
-  };
 
   // 简化的年份排序：unknown/空值始终在最后
   const compareYear = (aYear: string, bYear: string, order: 'none' | 'asc' | 'desc') => {
@@ -2066,162 +2048,48 @@ function SearchPageClient() {
                   )}
                 </div>
                 
-                {/* 开关控件行 */}
-                <div className='flex items-center justify-end gap-4'>
-                  {/* 卡片/列表视图切换 */}
-                  <div className='flex items-center rounded-lg border border-gray-200 dark:border-gray-700 overflow-hidden'>
+                {/* 视图与聚合切换 */}
+                <div className='flex flex-wrap items-center gap-2'>
+                  {(['card', 'list'] as const).map((mode) => (
                     <button
+                      key={mode}
                       type='button'
+                      aria-pressed={resultDisplayMode === mode}
                       onClick={() => {
-                        setResultDisplayMode('card');
-                        localStorage.setItem('searchResultDisplayMode', 'card');
+                        setResultDisplayMode(mode);
+                        localStorage.setItem('searchResultDisplayMode', mode);
                       }}
-                      className={`inline-flex items-center gap-1 px-3 py-1.5 text-sm transition-colors ${
-                        resultDisplayMode === 'card'
-                          ? 'bg-green-500 text-white'
-                          : 'text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800'
+                      className={`rounded-md border px-3 py-1.5 text-sm transition-colors ${
+                        resultDisplayMode === mode
+                          ? 'border-green-500 bg-green-500 text-white'
+                          : 'border-gray-300 bg-white text-gray-600 hover:bg-gray-100 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-300 dark:hover:bg-gray-700'
                       }`}
-                      aria-label='切换为卡片视图'
                     >
-                      <Grid2x2 className='h-4 w-4' />
+                      {mode === 'card' ? '卡片' : '列表'}
                     </button>
-                    <button
-                      type='button'
-                      onClick={() => {
-                        setResultDisplayMode('list');
-                        localStorage.setItem('searchResultDisplayMode', 'list');
-                      }}
-                      className={`inline-flex items-center gap-1 px-3 py-1.5 text-sm transition-colors ${
-                        resultDisplayMode === 'list'
-                          ? 'bg-green-500 text-white'
-                          : 'text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800'
-                      }`}
-                      aria-label='切换为列表视图'
-                    >
-                      <List className='h-4 w-4' />
-                    </button>
-                  </div>
-                  {/* 虚拟化开关 */}
-                  <label className='flex items-center gap-3 cursor-pointer select-none shrink-0 group'>
-                    <span className='text-xs sm:text-sm font-medium text-gray-700 dark:text-gray-300 group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors'>
-                      ⚡ 虚拟滑动
-                    </span>
-                    <div className='relative'>
-                      <input
-                        type='checkbox'
-                        className='sr-only peer'
-                        checked={useVirtualization}
-                        onChange={toggleVirtualization}
-                      />
-                      <div className='w-11 h-6 bg-linear-to-r from-gray-200 to-gray-300 rounded-full peer-checked:from-blue-400 peer-checked:to-purple-500 transition-all duration-300 dark:from-gray-600 dark:to-gray-700 dark:peer-checked:from-blue-500 dark:peer-checked:to-purple-600 shadow-inner'></div>
-                      <div className='absolute top-0.5 left-0.5 w-5 h-5 bg-white rounded-full transition-all duration-300 peer-checked:translate-x-5 shadow-lg peer-checked:shadow-blue-300 dark:peer-checked:shadow-blue-500/50 peer-checked:scale-105'></div>
-                      {/* 开关内图标 */}
-                      <div className='absolute top-1.5 left-1.5 w-3 h-3 flex items-center justify-center pointer-events-none transition-all duration-300 peer-checked:translate-x-5'>
-                        <span className='text-[10px] peer-checked:text-white text-gray-500'>
-                          {useVirtualization ? '✨' : '○'}
-                        </span>
-                      </div>
-                    </div>
-                  </label>
-
-                  {/* 聚合开关 */}
-                  <label className='flex items-center gap-3 cursor-pointer select-none shrink-0 group'>
-                    <span className='text-xs sm:text-sm font-medium text-gray-700 dark:text-gray-300 group-hover:text-emerald-600 dark:group-hover:text-emerald-400 transition-colors'>
-                      🔄 聚合
-                    </span>
-                    <div className='relative'>
-                      <input
-                        type='checkbox'
-                        className='sr-only peer'
-                        checked={viewMode === 'agg'}
-                        onChange={() => setViewMode(viewMode === 'agg' ? 'all' : 'agg')}
-                      />
-                      <div className='w-11 h-6 bg-linear-to-r from-gray-200 to-gray-300 rounded-full peer-checked:from-emerald-400 peer-checked:to-green-500 transition-all duration-300 dark:from-gray-600 dark:to-gray-700 dark:peer-checked:from-emerald-500 dark:peer-checked:to-green-600 shadow-inner'></div>
-                      <div className='absolute top-0.5 left-0.5 w-5 h-5 bg-white rounded-full transition-all duration-300 peer-checked:translate-x-5 shadow-lg peer-checked:shadow-emerald-300 dark:peer-checked:shadow-emerald-500/50 peer-checked:scale-105'></div>
-                      {/* 开关内图标 */}
-                      <div className='absolute top-1.5 left-1.5 w-3 h-3 flex items-center justify-center pointer-events-none transition-all duration-300 peer-checked:translate-x-5'>
-                        <span className='text-[10px] peer-checked:text-white text-gray-500'>
-                          {viewMode === 'agg' ? '🔗' : '○'}
-                        </span>
-                      </div>
-                    </div>
-                  </label>
+                  ))}
+                  <button
+                    type='button'
+                    aria-pressed={viewMode === 'agg'}
+                    onClick={() => setViewMode(viewMode === 'agg' ? 'all' : 'agg')}
+                    className={`rounded-md border px-3 py-1.5 text-sm transition-colors ${
+                      viewMode === 'agg'
+                        ? 'border-green-500 bg-green-500 text-white'
+                        : 'border-gray-300 bg-white text-gray-600 hover:bg-gray-100 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-300 dark:hover:bg-gray-700'
+                    }`}
+                  >
+                    聚合
+                  </button>
                 </div>
               </div>
               {/* 搜索结果网格/列表 */}
-              {useVirtualization && resultDisplayMode === 'card' ? (
-                <div key={`search-results-${viewMode}`}>
-                  {viewMode === 'agg' ? (
-                    <VirtualGrid
-                      items={filteredAggResults}
-                      className='grid-cols-3 gap-x-2 px-0 sm:px-2 sm:grid-cols-[repeat(auto-fill,_minmax(11rem,_1fr))] sm:gap-x-8'
-                      rowGapClass='pb-14 sm:pb-20'
-                      estimateRowHeight={320}
-                      restoreKey={`search:agg:${searchQuery.trim()}`}
-                      renderItem={([mapKey, group]) => {
-                        const title = group[0]?.title || '';
-                        const poster = group[0]?.poster || '';
-                        const year = group[0]?.year || 'unknown';
-                        const { episodes, source_names, douban_id } = computeGroupStats(group);
-                        const type = episodes === 1 ? 'movie' : 'tv';
-                        if (!groupStatsRef.current.has(mapKey)) {
-                          groupStatsRef.current.set(mapKey, { episodes, source_names, douban_id });
-                        }
-                        return (
-                          <div key={`agg-${mapKey}`} className='w-full'>
-                            <VideoCard
-                              ref={getGroupRef(mapKey)}
-                              from='search'
-                              isAggregate={true}
-                              title={title}
-                              poster={poster}
-                              year={year}
-                              episodes={episodes}
-                              source_names={source_names}
-                              douban_id={douban_id}
-                              query={searchQuery.trim() !== title ? searchQuery.trim() : ''}
-                              type={type}
-                            />
-                          </div>
-                        );
-                      }}
-                    />
-                  ) : (
-                    <VirtualGrid
-                      items={filteredAllResults}
-                      className='grid-cols-3 gap-x-2 px-0 sm:px-2 sm:grid-cols-[repeat(auto-fill,_minmax(11rem,_1fr))] sm:gap-x-8'
-                      rowGapClass='pb-14 sm:pb-20'
-                      estimateRowHeight={320}
-                      restoreKey={`search:all:${searchQuery.trim()}`}
-                      renderItem={(item) => (
-                        <div key={`all-${item.source}-${item.id}`} className='w-full'>
-                          <VideoCard
-                            id={item.id}
-                            title={item.title}
-                            poster={item.poster}
-                            episodes={item.episodes.length}
-                            source={item.source}
-                            source_name={item.source_name}
-                            douban_id={item.douban_id}
-                            query={searchQuery.trim() !== item.title ? searchQuery.trim() : ''}
-                            year={item.year}
-                            from='search'
-                            type={inferTypeFromName(item.type_name, item.episodes.length)}
-                            remarks={item.remarks}
-                          />
-                        </div>
-                      )}
-                    />
-                  )}
-                </div>
-              ) : (
-                <div
-                  key={`search-results-${viewMode}-${resultDisplayMode}`}
-                  className={resultDisplayMode === 'list'
-                    ? 'space-y-4'
-                    : 'justify-start grid grid-cols-3 gap-x-2 gap-y-14 sm:gap-y-20 px-0 sm:px-2 sm:grid-cols-[repeat(auto-fill,_minmax(11rem,_1fr))] sm:gap-x-8'
-                  }
-                >
+              <div
+                key={`search-results-${viewMode}-${resultDisplayMode}`}
+                className={resultDisplayMode === 'list'
+                  ? 'space-y-4'
+                  : 'justify-start grid grid-cols-3 gap-x-2 gap-y-14 sm:gap-y-20 px-0 sm:px-2 sm:grid-cols-[repeat(auto-fill,_minmax(11rem,_1fr))] sm:gap-x-8'
+                }
+              >
                   {viewMode === 'agg'
                     ? filteredAggResults.map(([mapKey, group]) => {
                       const title = group[0]?.title || '';
@@ -2303,7 +2171,6 @@ function SearchPageClient() {
                       );
                     })}
                 </div>
-              )}
 
               {/* Footer */}
               {isLoading && (filteredAggResults.length > 0 || filteredAllResults.length > 0) ? (

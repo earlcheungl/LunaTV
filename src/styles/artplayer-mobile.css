@@ -15,6 +15,32 @@
   .art-control-volume {
     display: none !important;
   }
+
+  /* 画中画在移动端占用控制栏空间，隐藏 */
+  .art-control-pip {
+    display: none !important;
+  }
+
+  /* 音轨按钮只保留图标，避免音轨名称把右侧按钮挤出屏幕 */
+  .art-control-audio-track-control > span {
+    display: none !important;
+  }
+
+  /* 控制栏按钮允许收缩，保证设置/全屏等按钮在窄屏也能完整显示 */
+  .art-video-player .art-controls {
+    gap: 0 !important;
+  }
+
+  .art-video-player .art-controls .art-control {
+    flex-shrink: 1 !important;
+    min-width: 30px !important;
+    padding: 0 3px !important;
+  }
+
+  .art-video-player .art-control-time {
+    font-size: 11px !important;
+    padding: 0 2px !important;
+  }
 }
 
 /* ===== Small Screen (Mobile Portrait) ===== */

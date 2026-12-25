@@ -20,7 +20,8 @@ const VERSION_CHECK_URLS = [
 
 // 缓存配置
 const CACHE_TTL = 60 * 60 * 1000; // 1小时缓存时间
-const SESSION_STORAGE_KEY = 'lunatv_version_check_cache';
+// 缓存键带上当前版本号，版本升级后自动失效，避免沿用旧版本留下的“有新版本”结果
+const SESSION_STORAGE_KEY = `lunatv_version_check_cache:${CURRENT_VERSION}`;
 
 // 内存缓存
 interface CacheEntry {
