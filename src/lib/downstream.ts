@@ -92,8 +92,10 @@ async function searchWithCache(
       !Array.isArray(data.list) ||
       data.list.length === 0
     ) {
-      // 空结果不做负缓存要求，这里不写入缓存
-      return { results: [] };
+      // 空结果也做负缓存，避免无结果或已失效的源每次搜索都被重新请求
+      const pageCount = data?.pagecount || 1;
+      setCachedSearchPage(apiSite.key, query, page, 'ok', [], pageCount);
+      return { results: [], pageCount };
     }
 
     // 处理结果数据

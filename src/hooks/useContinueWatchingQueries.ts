@@ -23,6 +23,8 @@ const continueWatchingOptions = () => queryOptions({
   },
   staleTime: 2 * 60 * 1000, // 2 minutes
   gcTime: 10 * 60 * 1000,
+  // 首页每次进入都拉取最新播放记录，避免从播放页返回后仍显示旧列表
+  refetchOnMount: 'always',
 });
 
 /**
